@@ -8,7 +8,13 @@
 	import { buildDeck } from '#lib/core/build.ts';
 	import { cleanDeckName } from '#lib/core/deckdef.ts';
 	import { CATECHISMS } from '#lib/core/catechisms.ts';
-	import { breaksLabel, previewDeck, previewQuestions, previewRows } from '#lib/core/editor.ts';
+	import {
+		breaksLabel,
+		passageCount,
+		previewDeck,
+		previewQuestions,
+		previewRows
+	} from '#lib/core/editor.ts';
 	import type { Break, DeckDefinition, TranslationId } from '#lib/core/model.ts';
 	import { TRANSLATIONS } from '#lib/core/translations.ts';
 	import { booksLoader, exportDeck, loadCatechism, type ExportReport } from './browser.ts';
@@ -43,6 +49,10 @@
 			if (!stored) return goto(resolve('/'), { replaceState: true });
 			Object.assign(def, stored);
 			exported = loadExport(def.id);
+			window.umami?.track('export-apkg', {
+				source: def.catechism ?? def.translation,
+				passages: passageCount(def)
+			});
 		})
 	);
 

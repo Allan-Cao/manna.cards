@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { button, focus } from './styles.ts';
 
-	let { value, label }: { value: string; label: string } = $props();
+	let { value, label, oncopy }: { value: string; label: string; oncopy?: () => void } = $props();
 	let copied = $state(false);
 	let failed = $state(false);
 
@@ -9,6 +9,7 @@
 		try {
 			await navigator.clipboard.writeText(value);
 			[copied, failed] = [true, false];
+			oncopy?.();
 			setTimeout(() => (copied = false), 2000);
 		} catch {
 			failed = true;

@@ -4,6 +4,24 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
+		<script>
+			// Deck ids are random per deck, so report every deck page as one path.
+			function mannaBeforeSend(type, payload) {
+				if (payload && typeof payload.url === 'string') {
+					payload.url = payload.url.replace(/^\/deck\/[^/?#]+/, '/deck/[id]');
+				}
+				return payload;
+			}
+		</script>
+		<script
+			defer
+			src="https://analytics.fidelistech.ca/script.js"
+			data-website-id="740f91ef-217b-461f-b48c-6c21448cf4d6"
+			data-domains="manna.cards"
+			data-exclude-search="true"
+			data-exclude-hash="true"
+			data-before-send="mannaBeforeSend"
+		></script>
 		%sveltekit.head%
 	</head>
 	<body

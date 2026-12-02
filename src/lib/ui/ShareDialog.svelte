@@ -24,7 +24,11 @@
 		Anyone with the link gets their own copy. After you change the deck, send a new link to update
 		theirs.
 	</p>
-	{#if url}<CopyField value={url} label="Share link" />{/if}
+	{#if url}<CopyField
+			value={url}
+			label="Share link"
+			oncopy={() => window.umami?.track('share-copy')}
+		/>{/if}
 	<button type="button" class={button} onclick={() => downloadDeckFile($state.snapshot(def))}>
 		Download deck file
 	</button>

@@ -69,6 +69,7 @@
 	function create(deckName: string, list = '', catechism?: CatechismId) {
 		const def = { ...newDeck(deckName.trim(), translation, catechism), list };
 		saveDeck(def);
+		window.umami?.track('new-deck', { source: catechism ?? translation });
 		goto(resolve('/deck/[id]', { id: def.id }));
 	}
 

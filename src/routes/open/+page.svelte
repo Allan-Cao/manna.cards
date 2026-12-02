@@ -31,6 +31,7 @@
 	}
 
 	function add(def: DeckDefinition) {
+		window.umami?.track('open-shared', { action: mine ? 'update' : 'add' });
 		saveDeck({ ...def, revision: Math.max(def.revision, mine?.revision ?? 0) });
 		open(def);
 	}

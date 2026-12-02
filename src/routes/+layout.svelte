@@ -38,6 +38,7 @@
 			<a href="{resolve('/about')}#texts" class={link}>Bible and catechism texts</a> are public
 			domain or used by permission. Code released under the
 			<a href="https://github.com/Allan-Cao/manna.cards" class={link}>MIT License</a>.
+			<a href="https://fidelistech.ca/privacy-policy/" class={link}>Privacy policy</a>.
 		</p>
 	</footer>
 </div>
