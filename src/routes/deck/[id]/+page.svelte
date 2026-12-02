@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from '#lib/ui/Meta.svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import DeckEditor from '#lib/ui/DeckEditor.svelte';
@@ -10,10 +11,8 @@
 </script>
 
 <!-- The editor sets the title from the deck name as it is edited. -->
-<svelte:head>
-	{#if retired}<title>{retired.name} · manna.cards</title>
-	{:else if !def}<title>Deck not found · manna.cards</title>{/if}
-</svelte:head>
+{#if retired}<Meta title="{retired.name} · manna.cards" noindex />
+{:else if !def}<Meta title="Deck not found · manna.cards" noindex />{/if}
 
 {#if def}
 	{#key def.id}

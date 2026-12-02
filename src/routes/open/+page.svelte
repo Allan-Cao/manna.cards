@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from '#lib/ui/Meta.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -45,7 +46,7 @@
 	}
 </script>
 
-<svelte:head><title>Open a shared deck · manna.cards</title></svelte:head>
+<Meta title="Open a shared deck · manna.cards" noindex />
 
 <main class="mx-auto max-w-[1180px] px-4 py-10">
 	<h1 class="font-heading text-2xl font-bold tracking-tight">Open a shared deck</h1>

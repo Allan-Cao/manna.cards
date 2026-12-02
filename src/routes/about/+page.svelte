@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from '#lib/ui/Meta.svelte';
 	import { Accordion } from 'bits-ui';
 	import { CATECHISMS } from '#lib/core/catechisms.ts';
 	import { ESV_COPYRIGHT_PAGE } from '#lib/core/translations.ts';
@@ -44,7 +45,8 @@
 	];
 </script>
 
-<svelte:head><title>About · manna.cards</title></svelte:head>
+<!-- TODO(owner): write description -->
+<Meta title="About · manna.cards" path="/about" description="" />
 
 <main class="mx-auto max-w-[1180px] space-y-10 px-4 py-10 leading-relaxed">
 	<section>

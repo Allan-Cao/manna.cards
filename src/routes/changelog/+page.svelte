@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from '#lib/ui/Meta.svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { changelog, planned } from '#lib/changelog.ts';
 
@@ -35,7 +36,8 @@
 	};
 </script>
 
-<svelte:head><title>Changelog · manna.cards</title></svelte:head>
+<!-- TODO(owner): write description -->
+<Meta title="Changelog · manna.cards" path="/changelog" description="" />
 
 {#snippet days(list: { date: string; notes: string[] }[])}
 	{#each list as day (day.date)}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Meta from '#lib/ui/Meta.svelte';
+	import { SITE_NAME, SITE_ORIGIN } from '#lib/ui/site.ts';
 	import { DropdownMenu, RadioGroup } from 'bits-ui';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -96,7 +98,29 @@
 			fileError = `${file.name} is not a deck file: ${e instanceof Error ? e.message : e}`;
 		}
 	}
+
+	const jsonLd = JSON.stringify([
+		{ '@context': 'https://schema.org', '@type': 'WebSite', name: SITE_NAME, url: SITE_ORIGIN },
+		{
+			'@context': 'https://schema.org',
+			'@type': 'WebApplication',
+			name: SITE_NAME,
+			url: SITE_ORIGIN,
+			applicationCategory: 'EducationalApplication',
+			operatingSystem: 'Any',
+			isAccessibleForFree: true,
+			offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }
+		}
+	]).replaceAll('<', '\\u003c');
+	const jsonLdTag = '<script type="application/ld+json">' + jsonLd + '</scr' + 'ipt>';
 </script>
+
+<!-- TODO(owner): write description -->
+<Meta title="manna.cards" path="/" description="" />
+<svelte:head>
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -- static JSON with < escaped -->
+	{@html jsonLdTag}
+</svelte:head>
 
 {#snippet menu(deck: { id: string; name: string }, def?: DeckDefinition)}
 	<DropdownMenu.Root>

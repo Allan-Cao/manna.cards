@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from '#lib/ui/Meta.svelte';
 	import { Tabs } from 'bits-ui';
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -182,7 +183,7 @@
 	const tabTrigger = `min-h-12 border-b-2 border-transparent -mb-px text-sm font-medium data-[state=active]:border-current ${focus}`;
 </script>
 
-<svelte:head><title>{cleanDeckName(def.name)} · manna.cards</title></svelte:head>
+<Meta title="{cleanDeckName(def.name)} · manna.cards" noindex />
 
 {#snippet actions()}
 	<button type="button" class="{button} min-h-11" onclick={() => (shareOpen = true)}>Share</button>
