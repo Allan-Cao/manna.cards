@@ -1,2 +1,5 @@
 /_app/immutable/*
   Cache-Control: public, max-age=31536000, immutable
+
+/deck/*
+  X-Robots-Tag: noindex
