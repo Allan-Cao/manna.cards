@@ -4,6 +4,7 @@
 	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { focus, link, muted } from '#lib/ui/styles.ts';
 	import type { LayoutProps } from './$types';
 
@@ -11,8 +12,15 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" href={favicon} />
-	<title>manna.cards</title>
+	<link rel="icon" href={favicon} type="image/svg+xml" />
+	<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+	<link rel="icon" href="/favicon.ico" sizes="48x48" />
+	<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+	<link rel="manifest" href="/manifest.webmanifest" />
+	<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+	<meta name="theme-color" content="#171412" media="(prefers-color-scheme: dark)" />
+	<!-- Routes without their own <Meta> (the 404 shell) fall back to the site name. -->
+	{#if page.status === 404}<title>manna.cards</title>{/if}
 </svelte:head>
 
 <div class="flex min-h-screen flex-col">
