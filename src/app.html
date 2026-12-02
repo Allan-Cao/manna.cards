@@ -7,8 +7,12 @@
 		<script>
 			// Deck ids are random per deck, so report every deck page as one path.
 			function mannaBeforeSend(type, payload) {
-				if (payload && typeof payload.url === 'string') {
-					payload.url = payload.url.replace(/^\/deck\/[^/?#]+/, '/deck/[id]');
+				// Works whether Umami sends a path or a full URL, and also covers the referrer.
+				var deck = /^((?:[a-z]+:)?\/\/[^/]+)?\/deck\/[^/?#]+/i;
+				for (var key of ['url', 'referrer']) {
+					if (payload && typeof payload[key] === 'string') {
+						payload[key] = payload[key].replace(deck, '$1/deck/[id]');
+					}
 				}
 				return payload;
 			}
