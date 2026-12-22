@@ -2,7 +2,7 @@
 
 [manna.cards](https://manna.cards) is a website that makes [Anki](https://apps.ankiweb.net/) flash cards for memorizing Scripture. You type a list of Bible passages or choose a catechism, it builds a deck file (`.apkg`), and you import that into Anki. When you change the list later and import again, Anki updates the cards you already have and keeps your progress.
 
-Decks are built in your browser. There is no account, and decks are saved only in the browser that made them. The live site counts visits and a few actions (such as creating or exporting a deck) with [Umami](https://umami.is/). Your passage lists, deck names and share links are not sent.
+Decks are built in your browser. There is no account, and decks are saved only in the browser that made them.
 
 ## The cards
 
@@ -27,6 +27,10 @@ Two things to know about Anki:
 - Anki keeps the order of cards it already has, so new cards from a passage added in the middle of the list can come up out of list order.
 
 "Share" gives a link (or a file) that holds the deck's list. Whoever opens it gets their own copy, and can update it from a newer link later.
+
+## Privacy
+
+The live site counts visits and a few actions (such as creating or exporting a deck) with [Umami](https://umami.is/), which sets no cookies and runs on servers run by Fidelis Technology, the site owner's company. Your passage lists, deck names and share links are not sent. Umami does not store your IP address, but the analytics server's access logs keep it for up to about 90 days. See the [privacy policy](https://fidelistech.ca/privacy-policy/) and the tracking code in [src/app.html](src/app.html).
 
 ## Translations
 
