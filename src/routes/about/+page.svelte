@@ -45,8 +45,11 @@
 	];
 </script>
 
-<!-- TODO(owner): write description -->
-<Meta title="About · manna.cards" path="/about" description="" />
+<Meta
+	title="About · manna.cards"
+	path="/about"
+	description="How manna.cards works: what is on a card, how to import and update a deck in Anki, and where the Bible translations and catechisms come from."
+/>
 
 <main class="mx-auto max-w-[1180px] space-y-10 px-4 py-10 leading-relaxed">
 	<section>

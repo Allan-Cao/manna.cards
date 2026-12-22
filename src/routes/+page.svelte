@@ -115,8 +115,11 @@
 	const jsonLdTag = '<script type="application/ld+json">' + jsonLd + '</scr' + 'ipt>';
 </script>
 
-<!-- TODO(owner): write description -->
-<Meta title="manna.cards" path="/" description="" />
+<Meta
+	title="manna.cards"
+	path="/"
+	description="Make free Anki flash cards for memorizing Scripture. Type a list of Bible passages or choose a catechism, and download a deck for Anki."
+/>
 <svelte:head>
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -- static JSON with < escaped -->
 	{@html jsonLdTag}
