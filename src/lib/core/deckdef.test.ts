@@ -66,9 +66,9 @@ describe('parseDeckDefinition', () => {
 	});
 
 	it('keeps a catechism and leaves it out of a scripture deck', () => {
-		expect(parseDeckDefinition({ ...valid, catechism: 'bc' })).toEqual({
+		expect(parseDeckDefinition({ ...valid, catechism: 'bcc' })).toEqual({
 			...valid,
-			catechism: 'bc'
+			catechism: 'bcc'
 		});
 		expect(parseDeckDefinition(valid)).not.toHaveProperty('catechism');
 		expect(parseDeckDefinition({ ...valid, catechism: undefined })).not.toHaveProperty('catechism');
@@ -116,6 +116,7 @@ describe('parseDeckDefinition', () => {
 	});
 
 	it.each([
+		['bc', 'The Baptist Catechism'],
 		['hc', 'Heidelberg Catechism'],
 		['wlc', 'Westminster Larger Catechism']
 	])('names the retired catechism %s and keeps the deck id and name', (id, catechism) => {
@@ -159,6 +160,13 @@ describe('share links', () => {
 	it('rejects a link to a retired catechism by name', async () => {
 		const text = await encodeShare({ ...valid, catechism: 'wlc' } as unknown as DeckDefinition);
 		await expect(decodeShare(text)).rejects.toThrow(/Westminster Larger Catechism.*no longer/);
+	});
+
+	it('rejects a link to The Baptist Catechism, with one article', async () => {
+		const text = await encodeShare({ ...valid, catechism: 'bc' } as unknown as DeckDefinition);
+		await expect(decodeShare(text)).rejects.toThrow(
+			'This deck uses The Baptist Catechism, which manna.cards no longer offers.'
+		);
 	});
 
 	it('round-trips a catechism deck', async () => {

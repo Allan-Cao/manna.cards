@@ -1,6 +1,10 @@
 export const changelog: { date: string; note: string }[] = [
 	{
 		date: '2026-12-21',
+		note: 'The Baptist Catechism is no longer offered. Cards already in Anki stay there.'
+	},
+	{
+		date: '2026-12-21',
 		note: 'Decks now come with a limit of 3 new cards a day. Turn on “Import any deck presets” when you import to use it.'
 	},
 	{

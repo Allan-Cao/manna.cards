@@ -92,7 +92,7 @@ describe('parseQuestionList: errors', () => {
 describe('questionLabel', () => {
 	it('is the short name and number', () => {
 		expect(questionLabel('wsc', 1)).toBe('WSC 1');
-		expect(questionLabel('bc', 114)).toBe('BC 114');
+		expect(questionLabel('bcc', 145)).toBe('BCC 145');
 	});
 });
 
@@ -198,7 +198,7 @@ describe('questionInfo', () => {
 		expect(questionInfo('wsc', ['Romans 11:36', 'Genesis 3'])).toBe(
 			'Romans 11:36; Genesis 3 · Westminster Shorter Catechism'
 		);
-		expect(questionInfo('bc', [])).toBe('The Baptist Catechism');
+		expect(questionInfo('wsc', [])).toBe('Westminster Shorter Catechism');
 	});
 
 	it('shows the credit in place of the name when the catechism has one', () => {
@@ -284,7 +284,7 @@ describe('makeQuestionNotes', () => {
 			'bm1:k3x9:cat:wsc:3'
 		]);
 		expect(notes('3\n1')[0].guid).toBe('bm1:k3x9:cat:wsc:3');
-		expect(questionGuid('k3x9', 'bc', 12)).toBe('bm1:k3x9:cat:bc:12');
+		expect(questionGuid('k3x9', 'bcc', 12)).toBe('bm1:k3x9:cat:bcc:12');
 	});
 
 	it('tags every note with the revision', () => {

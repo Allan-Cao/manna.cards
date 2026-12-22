@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { CATECHISMS, RETIRED_CATECHISMS, defaultQuestionList } from './catechisms.ts';
+import {
+	CATECHISMS,
+	RETIRED_CATECHISMS,
+	defaultQuestionList,
+	isCatechismId,
+	retiredCatechism,
+	withArticle
+} from './catechisms.ts';
 
 describe('CATECHISMS', () => {
 	it.each(Object.values(CATECHISMS))('$short has sections in order, within its questions', (c) => {
@@ -14,6 +21,24 @@ describe('CATECHISMS', () => {
 	it.each(Object.values(CATECHISMS))('$short credit, if any, starts with its name', (c) => {
 		if (c.credit === undefined) return expect(c.credit).toBeUndefined();
 		expect(c.credit.startsWith(c.name)).toBe(true);
+	});
+
+	it('offers one catechism per tradition', () => {
+		expect(Object.keys(CATECHISMS)).toEqual(['wsc', 'bcc', 'hsc']);
+	});
+
+	it('retires The Baptist Catechism without touching the one for children', () => {
+		expect(retiredCatechism('bc')).toBe('The Baptist Catechism');
+		expect(isCatechismId('bc')).toBe(false);
+		expect(retiredCatechism('bcc')).toBeNull();
+		expect(isCatechismId('bcc')).toBe(true);
+	});
+
+	it('puts "the" before a catechism name that has no article of its own', () => {
+		expect(withArticle('Heidelberg Catechism')).toBe('the Heidelberg Catechism');
+		expect(withArticle('The Baptist Catechism')).toBe('The Baptist Catechism');
+		expect(withArticle('Heidelberg Catechism', true)).toBe('The Heidelberg Catechism');
+		expect(withArticle('The Baptist Catechism', true)).toBe('The Baptist Catechism');
 	});
 
 	it('never reuses the id of a retired catechism', () => {
