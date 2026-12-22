@@ -46,7 +46,6 @@ All four come from [eBible.org](https://ebible.org/).
 ## Catechisms
 
 - Westminster Shorter Catechism (WSC)
-- The Baptist Catechism (BC)
 - The Baptist Catechism for Children (BCC)
 - Compendium of the Heidelberg Catechism (HSC)
 
@@ -71,6 +70,6 @@ The code is under the MIT License (see [LICENSE](LICENSE)). The texts have their
 - BSB and WEB are public domain. "World English Bible" is a trademark of eBible.org.
 - KJV is public domain outside the United Kingdom.
 - LSV is copyright © 2020 Covenant Press, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Decks that use it carry that credit and are shared under the same license.
-- The Westminster Shorter Catechism and The Baptist Catechism are public domain, from [Creeds.json](https://github.com/NonlinearFruit/Creeds.json). The Shorter Catechism's proofs are from the London printing of 1649, as transcribed by the [Text Creation Partnership](https://github.com/textcreationpartnership/A80320).
+- The Westminster Shorter Catechism is public domain, from [Creeds.json](https://github.com/NonlinearFruit/Creeds.json). The Shorter Catechism's proofs are from the London printing of 1649, as transcribed by the [Text Creation Partnership](https://github.com/textcreationpartnership/A80320).
 - The Baptist Catechism for Children is © 2023 Cross & Crown Press, used by permission of Fairview Baptist Church. The MIT License does not cover it.
 - The Compendium of the Heidelberg Catechism (Faukelius, 1608), translated by Archibald Laidlie (1767), as printed in the Reformed Protestant Dutch Church's Psalms and Hymns (1860), is public domain.
