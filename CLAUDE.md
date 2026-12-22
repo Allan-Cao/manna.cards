@@ -21,6 +21,11 @@ Hosting is Cloudflare Workers static assets. `static/_headers` caches the hashed
 
 ESV is preview-only until Crossway confirms by email that it is allowed. Never deploy ESV to prod or the beta, never expose the API key to the client, and never commit ESV text (tests use synthetic text).
 
+Crossway's API terms say the ESV text may not be used, accessed or processed by any AI system. So Claude and its subagents must never fetch, read, print or screenshot real ESV text: no calls to api.esv.org or the `/api/esv/passage` proxy, and no opening pages or decks that show ESV text. Use synthetic text and mocks; the owner checks real ESV output by hand.
+
+- `npm run dev` turns ESV on by default, so Claude runs it as `MANNA_ESV=0 npm run dev`. That hides ESV in the UI but the dev proxy still answers, so never request it.
+- `scripts/build-esv-versification.ts` calls the ESV API. The owner runs it, not Claude.
+
 ## Conventions
 
 - Core is framework-free and uses relative imports only. ESLint forbids `svelte`, `svelte/*`, `@sveltejs/*`, `$app/*` and `#lib` imports under `src/lib/core/`.
