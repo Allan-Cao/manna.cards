@@ -131,6 +131,10 @@ test('every page has the footer', async ({ page }) => {
 			'href',
 			'/about#texts'
 		);
+		await expect(footer.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute(
+			'href',
+			'https://fidelistech.ca/privacy-policy/'
+		);
 	}
 });
 
@@ -181,4 +185,15 @@ test('exporting a deck is counted once', async ({ page }) => {
 			['new-deck', { source: 'bsb' }],
 			['export-apkg', { source: 'bsb', passages: 1 }]
 		]);
+});
+
+test('the about page says what is recorded and where to write', async ({ page }) => {
+	await page.goto('/about');
+	await expect(
+		page.getByRole('button', { name: 'What does the site record about my visit?' })
+	).toBeVisible();
+	await expect(page.getByRole('link', { name: 'allan@fidelistech.ca' })).toHaveAttribute(
+		'href',
+		'mailto:allan@fidelistech.ca?subject=manna.cards%20feedback'
+	);
 });
