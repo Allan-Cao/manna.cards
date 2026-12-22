@@ -1,8 +1,8 @@
 # manna.cards
 
-A website that makes [Anki](https://apps.ankiweb.net/) flash cards for memorizing Scripture. You type a list of passages, it builds a deck file (`.apkg`), and you import that into Anki. When you change the list later and import again, Anki updates the cards you already have and keeps your progress.
+[manna.cards](https://manna.cards) is a website that makes [Anki](https://apps.ankiweb.net/) flash cards for memorizing Scripture. You type a list of Bible passages or choose a catechism, it builds a deck file (`.apkg`), and you import that into Anki. When you change the list later and import again, Anki updates the cards you already have and keeps your progress.
 
-Everything runs in the browser. There is no server and no account, and decks are saved only in the browser that made them.
+Decks are built in your browser. There is no account, and decks are saved only in the browser that made them. The live site counts visits and a few actions (such as creating or exporting a deck) with [Umami](https://umami.is/). Your passage lists, deck names and share links are not sent.
 
 ## The cards
 
@@ -15,7 +15,7 @@ Everything runs in the browser. There is no server and no account, and decks are
 
 ## Using it
 
-1. Create a deck, choose a translation and type the passages, one per line: `Psalm 23`, `John 3:16-18`, `John 14:1-3, 6`. A line starting with `#` is a heading. Mistakes are reported with their line number.
+1. Create a deck. For Bible passages, choose a translation and type them one per line: `Psalm 23`, `John 3:16-18`, `John 14:1-3, 6`. A line starting with `#` is a heading. Mistakes are reported with their line number. A catechism deck starts with every question.
 2. Check the cards in the preview. "Adjust breaks" on a verse or catechism answer lets you choose where it is split.
 3. "Export for Anki" downloads the deck. Open the file with Anki; the import options Anki suggests are right.
 
@@ -30,7 +30,21 @@ Two things to know about Anki:
 
 ## Translations
 
-Berean Standard Bible (BSB), World English Bible (WEB) and King James Version (KJV), all public domain (the KJV outside the United Kingdom) and taken from [eBible.org](https://ebible.org/). The text is converted from USFM into `static/text/` and committed, so the site needs no other service.
+| Translation                    | Terms                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Berean Standard Bible (BSB)    | Public domain                                                                                    |
+| World English Bible (WEB)      | Public domain                                                                                    |
+| King James Version (KJV)       | Public domain outside the United Kingdom                                                         |
+| Literal Standard Version (LSV) | Copyright © 2020 Covenant Press, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+
+All four come from [eBible.org](https://ebible.org/).
+
+## Catechisms
+
+- Westminster Shorter Catechism (WSC)
+- The Baptist Catechism (BC)
+- The Baptist Catechism for Children (BCC)
+- Compendium of the Heidelberg Catechism (HSC)
 
 ## Development
 
@@ -38,52 +52,21 @@ Requires Node 24 or newer (npm 11).
 
 ```bash
 npm install
-npm run dev        # dev server
-npm test           # unit tests (Vitest, single run)
-npm run test:e2e   # browser tests (Playwright) against the static build
-npm run check      # type check
-npm run lint       # prettier + eslint
-npm run build      # static site into build/
-npm run build:text # download the USFM sources and regenerate static/text/
+npm run dev   # dev server
+npm test      # unit tests
+npm run build # static site into build/
 ```
 
-The browser tests need `npx playwright install chromium firefox` once. `BASE_URL=https://example.org npm run test:e2e` runs them against a site that is already running.
-
-Layout:
-
-- `src/lib/core/`: the logic, in plain TypeScript with no framework imports: reference parsing, verse splitting, card and `.apkg` generation. Tests sit beside the code.
-- `src/lib/ui/`, `src/routes/`: the SvelteKit pages and components (Svelte 5, Tailwind, Bits UI).
-- `static/text/`: the Bible text, one JSON file per book and translation.
-- `presets/`: the example lists offered on the home page.
-- `tests/golden/`: text and cards for a set of passages, written out for a person to read. They are checked by `npm test`; after an intended change, update them with `npx vitest run -u`.
-
-`scripts/anki-import-check.py` imports generated decks into Anki's own importer and checks that an update keeps scheduling. Run it after changing anything under `src/lib/core/anki/`:
-
-```bash
-uv run --with anki python scripts/anki-import-check.py
-```
-
-The note type id and its field list (`Reference, Context, Answer, Hint, Info`) must never change, or existing decks stop updating in place. A change to the card template or CSS needs a `TEMPLATE_VERSION` bump in `src/lib/core/anki/notetype.ts`.
-
-## Deploying
-
-The site is static files served by Cloudflare Workers static assets. Both commands build first:
-
-```bash
-npm run deploy:beta  # wrangler.toml: bible-memorization.allancao.workers.dev, open beta (production build, no ESV)
-npm run deploy:esv   # wrangler.toml: esv-bible-memorization.allancao.workers.dev, a preview URL with ESV
-npm run deploy       # wrangler.production.toml: manna.cards, static only (no Worker script, no ESV)
-```
-
-### ESV (preview only)
-
-The ESV (api.esv.org) is enabled only on the `esv-` preview URL, which is behind Cloudflare Access. `deploy:esv` runs `wrangler versions upload --preview-alias esv`, so it never changes the live beta deployment. Crossway's terms forbid sharing or publishing the API key, so it stays server-side: `worker/index.ts` serves `GET /api/esv/passage?q=...` (the only route that runs the Worker; `run_worker_first = ["/api/*"]`), calls the API with fixed parameters, and stores nothing. The UI flag `__ESV_ENABLED__` is true only when built with `MANNA_ESV=1` (`deploy:esv`) and in `npm run dev` (set `MANNA_ESV=0` to turn it off).
-
-- Local dev: put `ESV=<key>` in `.env` (gitignored). A Vite middleware runs the same handler (`worker/esv.ts`).
-- Preview: `npm run esv:secret` uploads `ESV` from `.env` as the `ESV_API_KEY` Worker secret with `wrangler versions secret put` (never `wrangler secret put`, which would deploy the latest version, possibly the ESV build, to the beta). Secrets are shared by all versions, so `worker/index.ts` serves the proxy only on `*-bible-memorization.allancao.workers.dev` preview hosts (and localhost).
-
-Any static host works if it serves `404.html` for unknown paths and `/deck/*` (see `static/_redirects`).
+- [Development](docs/development.md): all commands, the layout, tests and the Anki import check.
+- [Deploying](docs/deploying.md): deploy commands and the ESV preview.
 
 ## License
 
-MIT for the code (see `LICENSE`). The Bible translations are public domain as described above; "World English Bible" is a trademark of eBible.org.
+The code is under the MIT License (see [LICENSE](LICENSE)). The texts have their own terms:
+
+- BSB and WEB are public domain. "World English Bible" is a trademark of eBible.org.
+- KJV is public domain outside the United Kingdom.
+- LSV is copyright © 2020 Covenant Press, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Decks that use it carry that credit and are shared under the same license.
+- The Westminster Shorter Catechism and The Baptist Catechism are public domain, from [Creeds.json](https://github.com/NonlinearFruit/Creeds.json). The Shorter Catechism's proofs are from the London printing of 1649, as transcribed by the [Text Creation Partnership](https://github.com/textcreationpartnership/A80320).
+- The Baptist Catechism for Children is © 2023 Cross & Crown Press, used by permission of Fairview Baptist Church. The MIT License does not cover it.
+- The Compendium of the Heidelberg Catechism (Faukelius, 1608), translated by Archibald Laidlie (1767), as printed in the Reformed Protestant Dutch Church's Psalms and Hymns (1860), is public domain.
