@@ -50,10 +50,6 @@
 			if (!stored) return goto(resolve('/'), { replaceState: true });
 			Object.assign(def, stored);
 			exported = loadExport(def.id);
-			window.umami?.track('export-apkg', {
-				source: def.catechism ?? def.translation,
-				passages: passageCount(def)
-			});
 		})
 	);
 
@@ -166,6 +162,10 @@
 		try {
 			report = await exportDeck($state.snapshot(def));
 			exported = loadExport(def.id);
+			window.umami?.track('export-apkg', {
+				source: def.catechism ?? def.translation,
+				passages: passageCount(def)
+			});
 		} catch (e) {
 			if (def.revision === revision) def.revision -= 1;
 			exportError = message(e);

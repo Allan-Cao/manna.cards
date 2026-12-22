@@ -161,3 +161,24 @@ test('analytics gets no deck id or deck name', async ({ page }) => {
 	);
 	expect(sent).toEqual({ url: '/deck/[id]' });
 });
+
+test('exporting a deck is counted once', async ({ page }) => {
+	// Stands in for the Umami script, which leaves an existing window.umami in place.
+	await page.route('https://analytics.fidelistech.ca/**', (route) => route.abort());
+	await page.addInitScript(() => {
+		const events: unknown[] = [];
+		Object.assign(window, { events, umami: { track: (...args: unknown[]) => events.push(args) } });
+	});
+	await page.goto('/');
+	await page.getByLabel('Name').fill('Smoke deck');
+	await page.getByRole('button', { name: 'Create deck' }).click();
+	await page.getByLabel('Passages').fill('John 3:16');
+	await expect(page.getByText('1 passage · 1 verse · 1 card')).toBeVisible();
+	await exportDeck(page);
+	await expect
+		.poll(() => page.evaluate(() => (window as unknown as { events: unknown[] }).events))
+		.toEqual([
+			['new-deck', { source: 'bsb' }],
+			['export-apkg', { source: 'bsb', passages: 1 }]
+		]);
+});
