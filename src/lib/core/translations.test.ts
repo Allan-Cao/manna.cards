@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ESV_COPYRIGHT_PAGE, TRANSLATIONS } from './translations.ts';
+import {
+	ESV_COPYRIGHT_PAGE,
+	offeredTranslation,
+	offeredTranslations,
+	TRANSLATIONS
+} from './translations.ts';
 
 describe('TRANSLATIONS', () => {
 	it('lists the five translations in picker order, each under its own id', () => {
@@ -39,5 +44,25 @@ describe('TRANSLATIONS', () => {
 	it('has the full notice for the copyright page', () => {
 		expect(ESV_COPYRIGHT_PAGE).toMatch(/^Scripture quotations marked “ESV” are from/);
 		expect(ESV_COPYRIGHT_PAGE).toMatch(/more than one half of any book of the ESV Bible\.$/);
+	});
+});
+
+describe('offeredTranslations', () => {
+	it('leaves out the ESV where it is not enabled', () => {
+		expect(offeredTranslations(false).map((t) => t.id)).toEqual(['bsb', 'web', 'kjv', 'lsv']);
+		expect(offeredTranslations(true).map((t) => t.id)).toEqual(['bsb', 'web', 'kjv', 'lsv', 'esv']);
+	});
+});
+
+describe('offeredTranslation', () => {
+	it('keeps a translation that is offered', () => {
+		expect(offeredTranslation('kjv', false)).toBe('kjv');
+		expect(offeredTranslation('esv', true)).toBe('esv');
+	});
+
+	it('falls back to the BSB for one that is unknown or not offered', () => {
+		for (const value of ['esv', 'niv', 'toString', '', null, 7, {}]) {
+			expect(offeredTranslation(value, false)).toBe('bsb');
+		}
 	});
 });

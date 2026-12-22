@@ -1,9 +1,10 @@
 /**
- * Decks and export snapshots in localStorage. Every access is guarded: when storage is blocked
+ * Decks, export snapshots and the last translation chosen, in localStorage. Every access is guarded: when storage is blocked
  * or full, an in-memory copy keeps the app working for the visit.
  */
 import { parseDeckDefinition, RetiredCatechismError } from '#lib/core/deckdef.ts';
 import type { DeckDefinition, TranslationId } from '#lib/core/model.ts';
+import { offeredTranslation } from '#lib/core/translations.ts';
 
 /** What the last export contained, to describe the next one. `at` is in milliseconds. */
 export interface ExportSnapshot {
@@ -16,6 +17,7 @@ export interface ExportSnapshot {
 
 const DECK = 'bm.deck.';
 const EXPORT = 'bm.export.';
+const TRANSLATION = 'bm.translation';
 /** Values whose last write did not reach localStorage: newer than what is stored there. */
 const memory = new Map<string, string>();
 
@@ -156,4 +158,13 @@ export function loadExport(id: string): ExportSnapshot | null {
 
 export function saveExport(id: string, snapshot: ExportSnapshot): void {
 	write(EXPORT + id, snapshot);
+}
+
+/** The translation a new deck starts in: the last one chosen on a deck page, or the BSB. */
+export function loadTranslation(): TranslationId {
+	return offeredTranslation(read(TRANSLATION), __ESV_ENABLED__);
+}
+
+export function saveTranslation(id: TranslationId): void {
+	write(TRANSLATION, id);
 }

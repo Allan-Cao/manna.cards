@@ -24,7 +24,14 @@
 	import PassagePanel from './PassagePanel.svelte';
 	import QuestionPreview from './QuestionPreview.svelte';
 	import ShareDialog from './ShareDialog.svelte';
-	import { deckStored, loadDeck, loadExport, saveDeck, watchDeck } from './storage.ts';
+	import {
+		deckStored,
+		loadDeck,
+		loadExport,
+		saveDeck,
+		saveTranslation,
+		watchDeck
+	} from './storage.ts';
 	import { button, field, focus, label, link, muted, notice, primary } from './styles.ts';
 	import TranslationSelect from './TranslationSelect.svelte';
 
@@ -145,6 +152,7 @@
 	function setTranslation(t: TranslationId) {
 		def.translation = t;
 		def.breaks = {}; // word positions belong to the old text
+		saveTranslation(t); // the next new deck starts in it
 	}
 
 	let exportOpen = $state(false);

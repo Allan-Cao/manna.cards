@@ -43,6 +43,16 @@ export const TRANSLATIONS: Record<TranslationId, Translation> = {
 	}
 };
 
+/** The translations a build offers, in picker order: remote ones (the ESV) only where enabled. */
+export function offeredTranslations(remote: boolean): Translation[] {
+	return Object.values(TRANSLATIONS).filter((t) => remote || !t.remote);
+}
+
+/** A remembered translation if this build offers it, else the BSB. */
+export function offeredTranslation(value: unknown, remote: boolean): TranslationId {
+	return offeredTranslations(remote).find((t) => t.id === value)?.id ?? 'bsb';
+}
+
 /** Crossway's full notice, for the site's copyright page. */
 export const ESV_COPYRIGHT_PAGE =
 	'Scripture quotations marked “ESV” are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved. The ESV text may not be quoted in any publication made available to the public by a Creative Commons license. The ESV may not be translated into any other language. Users may not copy or download more than 500 verses of the ESV Bible or more than one half of any book of the ESV Bible.';

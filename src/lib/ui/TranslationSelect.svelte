@@ -1,16 +1,17 @@
 <script lang="ts">
 	import { Select } from 'bits-ui';
 	import type { TranslationId } from '#lib/core/model.ts';
-	import { TRANSLATIONS } from '#lib/core/translations.ts';
+	import { offeredTranslations, TRANSLATIONS } from '#lib/core/translations.ts';
 	import { field, focus } from './styles.ts';
 
 	let { value = $bindable(), id }: { value: TranslationId; id: string } = $props();
 
 	const labelOf = (id: TranslationId) => `${TRANSLATIONS[id].name} (${TRANSLATIONS[id].short})`;
 	// The ESV is offered only where it is enabled (the preview site).
-	const items = Object.values(TRANSLATIONS)
-		.filter((t) => !t.remote || __ESV_ENABLED__)
-		.map((t) => ({ value: t.id, label: labelOf(t.id) }));
+	const items = offeredTranslations(__ESV_ENABLED__).map((t) => ({
+		value: t.id,
+		label: labelOf(t.id)
+	}));
 </script>
 
 <Select.Root
