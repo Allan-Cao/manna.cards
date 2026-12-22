@@ -150,6 +150,13 @@ test('analytics gets no deck id or deck name', async ({ page }) => {
 		).mannaBeforeSend('event', { url: '/deck/abc123', title: 'My deck · manna.cards' })
 	);
 	expect(sent).toEqual({ url: '/deck/[id]' });
+	// A deck not saved yet has no id, and its address changes once it is saved.
+	const unsaved = await page.evaluate(() =>
+		(
+			window as unknown as { mannaBeforeSend(type: string, payload: object): object }
+		).mannaBeforeSend('event', { url: '/deck/new', referrer: '/deck/newt1234' })
+	);
+	expect(unsaved).toEqual({ url: '/deck/new', referrer: '/deck/[id]' });
 });
 
 test('exporting a deck is counted once', async ({ page }) => {

@@ -4,10 +4,17 @@
 	import { resolve } from '$app/paths';
 	import DeckEditor from '#lib/ui/DeckEditor.svelte';
 	import { withArticle } from '#lib/core/catechisms.ts';
-	import { loadDeck, loadRetiredDeck } from '#lib/ui/storage.ts';
+	import { freeDeckName, NEW_DECK_NAME, newDeck } from '#lib/core/deckdef.ts';
+	import { loadDeck, loadRetiredDeck, loadTranslation, savedDeckNames } from '#lib/ui/storage.ts';
 	import { link, muted } from '#lib/ui/styles.ts';
 
-	const def = $derived(loadDeck(page.params.id ?? ''));
+	/** `/deck/new` is an empty deck, which the editor saves under its own id at the first change. */
+	const isNew = $derived(page.params.id === 'new');
+	const def = $derived(
+		isNew
+			? newDeck(freeDeckName(NEW_DECK_NAME, savedDeckNames()), loadTranslation())
+			: loadDeck(page.params.id ?? '')
+	);
 	const retired = $derived(def ? null : loadRetiredDeck(page.params.id ?? ''));
 </script>
 
@@ -17,7 +24,7 @@
 
 {#if def}
 	{#key def.id}
-		<DeckEditor initial={def} />
+		<DeckEditor initial={def} {isNew} />
 	{/key}
 {:else if retired}
 	<main class="mx-auto max-w-[1180px] px-4 py-10">

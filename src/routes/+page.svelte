@@ -76,7 +76,7 @@
 		return `${TRANSLATIONS[def.translation].short} · ${n} ${n === 1 ? 'passage' : 'passages'}`;
 	}
 
-	function create(name: string, list = '', catechism?: CatechismId) {
+	function create(name: string, list: string, catechism?: CatechismId) {
 		// A catechism deck has no Bible text, so its translation is never shown or used.
 		const translation = catechism ? 'bsb' : loadTranslation();
 		const def = { ...newDeck(freeDeckName(name, savedDeckNames()), translation, catechism), list };
@@ -234,7 +234,7 @@
 					type="button"
 					class="{primary} min-h-11 px-4"
 					disabled={!ready}
-					onclick={() => create('Memory verses')}
+					onclick={() => goto(resolve('/deck/[id]', { id: 'new' }))}
 				>
 					New deck
 				</button>

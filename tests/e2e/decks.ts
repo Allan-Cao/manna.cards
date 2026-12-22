@@ -1,18 +1,34 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Makes an empty Bible deck with "New deck", then names it on the deck page. */
+/** Opens an empty Bible deck with "New deck". Naming it is its first change, which saves it. */
 export async function newDeck(page: Page, name?: string) {
 	await page.goto('/');
 	await page.getByRole('button', { name: 'New deck' }).click();
-	await expect(page).toHaveURL(/\/deck\/[a-z0-9]+$/);
-	if (name) await page.getByLabel('Name').fill(name);
+	await expect(page).toHaveURL(/\/deck\/new$/);
+	if (!name) return;
+	await page.getByLabel('Name').fill(name);
+	await expect(page).toHaveURL(SAVED_DECK);
+}
+
+/** The address of a saved deck: ids have eight characters, so `/deck/new` does not match. */
+export const SAVED_DECK = /\/deck\/[a-z0-9]{8}$/;
+
+/** The names of the decks in this browser's storage. */
+export function storedNames(page: Page): Promise<string[]> {
+	return page.evaluate(() =>
+		Object.keys(localStorage)
+			.filter((key) => key.startsWith('bm.deck.'))
+			.map((key) => JSON.parse(localStorage.getItem(key)!).name)
+			.sort()
+	);
 }
 
 /** Starts one of the home page's ready-made decks or catechisms. */
 export async function startDeck(page: Page, row: string) {
 	await page.goto('/');
-	await page.getByRole('button', { name: row }).click();
-	await expect(page).toHaveURL(/\/deck\/[a-z0-9]+$/);
+	// Not the "Options for …" button of a saved deck with that name.
+	await page.getByRole('button', { name: new RegExp(`^${row}`) }).click();
+	await expect(page).toHaveURL(SAVED_DECK);
 }
 
 /** Chooses the deck's translation on the deck page, by its full name in the picker. */

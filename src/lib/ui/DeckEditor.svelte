@@ -7,7 +7,7 @@
 	import { resolve } from '$app/paths';
 	import type { BuildResult } from '#lib/core/build.ts';
 	import { buildDeck } from '#lib/core/build.ts';
-	import { cleanDeckName } from '#lib/core/deckdef.ts';
+	import { cleanDeckName, freeDeckName, NEW_DECK_NAME } from '#lib/core/deckdef.ts';
 	import { CATECHISMS } from '#lib/core/catechisms.ts';
 	import {
 		breaksLabel,
@@ -28,6 +28,7 @@
 		deckStored,
 		loadDeck,
 		loadExport,
+		savedDeckNames,
 		saveDeck,
 		saveTranslation,
 		watchDeck
@@ -35,7 +36,7 @@
 	import { button, field, focus, label, link, muted, notice, primary } from './styles.ts';
 	import TranslationSelect from './TranslationSelect.svelte';
 
-	let { initial }: { initial: DeckDefinition } = $props();
+	let { initial, isNew }: { initial: DeckDefinition; isNew: boolean } = $props();
 
 	// The editor keeps its own copy; the page remounts it for another deck.
 	const def = $state(untrack(() => structuredClone(initial)));
@@ -44,8 +45,27 @@
 	let exported = $state(loadExport(def.id));
 	/** The browser refused to store the deck, so it lasts only as long as this page. */
 	let unsaved = $state(false);
+	/** A new deck, not saved yet: that happens at its first change, so one left untouched is gone. */
+	let draft = untrack(() => isNew);
+	const untouched = untrack(() => $state.snapshot(initial));
+	/** Gives a deck just saved its own address. The page keeps this editor, as the id is the same. */
+	function endDraft() {
+		draft = false;
+		goto(resolve('/deck/[id]', { id: def.id }), { replace: true, reset: false });
+	}
 	$effect(() => {
-		const snapshot = $state.snapshot(def);
+		let snapshot = $state.snapshot(def);
+		if (draft) {
+			if (JSON.stringify(snapshot) === JSON.stringify(untouched)) return;
+			if (def.name === untouched.name) {
+				// Another tab may have saved a deck with this name since the page opened.
+				def.name = freeDeckName(NEW_DECK_NAME, savedDeckNames());
+				snapshot = $state.snapshot(def);
+			}
+			saveDeck(snapshot);
+			window.umami?.track('new-deck', { source: def.translation });
+			endDraft();
+		}
 		// Saving what is stored already would send a change taken from another tab back to it.
 		if (JSON.stringify(snapshot) !== JSON.stringify(loadDeck(def.id))) saveDeck(snapshot);
 		unsaved = !deckStored(def.id);
@@ -54,7 +74,11 @@
 	$effect(() =>
 		watchDeck(def.id, () => {
 			const stored = loadDeck(def.id);
-			if (!stored) return goto(resolve('/'), { replaceState: true });
+			if (!stored) {
+				if (!draft) goto(resolve('/'), { replaceState: true });
+				return;
+			}
+			if (draft) endDraft(); // its share link was opened and added in the other tab
 			Object.assign(def, stored);
 			exported = loadExport(def.id);
 		})

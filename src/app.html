@@ -6,10 +6,11 @@
 		<meta name="text-scale" content="scale" />
 		<script>
 			// Deck ids are random per deck, so report every deck page as one path. A deck page's
-			// title holds the deck's name, so no title is sent.
+			// title holds the deck's name, so no title is sent. /deck/new, a deck not saved yet, stays
+			// as it is: its address changes at the first save, which would count the page twice.
 			function mannaBeforeSend(type, payload) {
 				// Works whether Umami sends a path or a full URL, and also covers the referrer.
-				var deck = /^((?:[a-z]+:)?\/\/[^/]+)?\/deck\/[^/?#]+/i;
+				var deck = /^((?:[a-z]+:)?\/\/[^/]+)?\/deck\/(?!new(?:[/?#]|$))[^/?#]+/i;
 				for (var key of ['url', 'referrer']) {
 					if (payload && typeof payload[key] === 'string') {
 						payload[key] = payload[key].replace(deck, '$1/deck/[id]');
