@@ -17,7 +17,7 @@ Decks are built in your browser. There is no account, and decks are saved only i
 
 1. Create a deck. For Bible passages, choose a translation and type them one per line: `Psalm 23`, `John 3:16-18`, `John 14:1-3, 6`. A line starting with `#` is a heading. Mistakes are reported with their line number. A catechism deck starts with every question.
 2. Check the cards in the preview. "Adjust breaks" on a verse or catechism answer lets you choose where it is split.
-3. "Export for Anki" downloads the deck. Open the file with Anki; the import options Anki suggests are right.
+3. "Export for Anki" downloads the deck. Open the file with Anki and turn on "Import any deck presets" in the import options, which sets the deck to 3 new cards a day (Anki's own default is 20). The other options are right as they are.
 
 To update a deck, change the list and export again. The export window says what was added and removed. Anki never deletes cards when importing, so when passages were removed the window also gives a search to paste into Anki's browser that finds the old cards.
 
