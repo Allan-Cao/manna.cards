@@ -7,44 +7,28 @@
 
 	const questions: { q: string; a: string }[] = [
 		{
-			q: 'Why memorize Scripture with Anki?',
-			a: 'The blessed man meditates on the law of the LORD "day and night" (Psalm 1:2). Anki helps with that. It uses spaced repetition: it shows each card again just before you would forget it, and waits longer each time you remember. Verses you know well come up rarely, so a few minutes a day keeps every passage you have learned.'
+			q: 'Why memorize with Anki?',
+			a: 'Anki is a flash card app that waits longer to show a card each time you remember it. Verses you know well come up rarely, so you can keep them while you learn new ones.'
 		},
 		{
 			q: 'What is on a card?',
-			a: 'The front shows the reference and the verse before it; you recite the verse. Verses over about 30 words are split into two or three cards; choose Adjust breaks to move the split. Hint shows the first letter of each word. A catechism card asks one question, with its proof texts under the answer. Answers over about 30 words are split the same way, and each part is asked after the question and the part before it.'
+			a: 'The front shows the reference and the verse before it, and you recite the verse. A catechism card asks one question, with the proof texts under the answer. Verses and answers over about 30 words are split into two or three cards. To move a split, choose Adjust breaks.'
 		},
 		{
 			q: 'How do I get the deck into Anki?',
-			a: 'Choose Export for Anki, then open the .apkg file with Anki, or choose File › Import in Anki. In the import options, turn on “Import any deck presets” and leave the rest as they are. It sets the deck to 3 new cards a day; Anki’s own default is 20. To change the number later, open the deck’s Options in Anki and set New cards/day. Your number is kept when you import the deck again.'
+			a: 'Choose Export for Anki, then open the file with Anki. In the import options, turn on “Import any deck presets”. This sets the deck to 3 new cards a day; Anki’s own default is 20. You can change the number later in the deck’s Options in Anki.'
 		},
 		{
 			q: 'Can I change a deck I already imported?',
-			a: 'Yes. Edit the list and export again. Anki updates the cards you have and keeps their progress; new passages arrive as new cards. Anki does not delete cards on import, so when you remove passages the export window gives a search that finds the old cards.'
+			a: 'Yes. Change it here, then export and import it again. Your cards in Anki keep their progress. If you rename the deck, rename it in Anki too before you import, or new cards go into a second deck. Anki does not delete the cards of passages you remove; the export window gives a search that finds them. Changing the translation makes new cards with no progress.'
 		},
 		{
-			q: 'Why did my cards go into a second deck?',
-			a: 'Anki finds a deck by its name. If you rename a deck here, rename it in Anki too before you import.'
-		},
-		{
-			q: 'Why do new cards come up out of order?',
-			a: 'Anki keeps the order of cards it already has, so cards from a passage added in the middle of the list come up out of list order.'
-		},
-		{
-			q: 'What happens if I change the translation?',
-			a: 'The cards in the new translation are new cards in Anki and start with no progress. Breaks you set are cleared.'
-		},
-		{
-			q: 'Where are my decks saved?',
-			a: "Only in the browser that made them. There is no account. Clearing this site's data deletes them."
+			q: 'Are my decks saved?',
+			a: 'Yes, but only in the browser that made them. Clearing this site’s data deletes them. A browser can also delete them when your device is low on space, and Safari can after a week without a visit. Cards already in Anki are not affected. Firefox may ask to store data in persistent storage. Allow it, and Firefox keeps your decks until you clear them. To back up a deck or move it to another browser, choose Share › Download deck file.'
 		},
 		{
 			q: 'What does the site record about my visit?',
-			a: 'We count visits with Umami, which sets no cookies. It runs in its default, privacy-first setup on servers run by Fidelis Technology, the site owner’s company. It records the page, the site that referred you, your browser, device, screen size and language, your approximate location, and actions such as making, exporting or sharing a deck, with the translation or catechism and the number of passages. Your passages, deck names and share links are not sent. Umami does not store your IP address, but the analytics server’s access logs keep it for up to about 90 days. The privacy policy is linked at the bottom of every page.'
-		},
-		{
-			q: 'How do I move or share a deck?',
-			a: 'Choose Share. The link, or the deck file, holds the deck. Whoever opens it gets their own copy, and a newer link updates it.'
+			a: 'We count visits with Umami, which sets no cookies. It records the page, the site that referred you, your browser, device, screen size, language and approximate location. It also records when you make, export or share a deck, or open a shared one, with the translation or catechism and the number of passages. Your passages, deck names and share links are not sent.'
 		}
 	];
 </script>
