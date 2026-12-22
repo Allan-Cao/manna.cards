@@ -283,35 +283,136 @@ def scenario_collide(pkgs: dict, m: dict, tmp: Path) -> None:
         col.close()
 
 
+def preset_of(col: Collection, name: str = "Import Check"):
+    return col.decks.get_config(deck_named(col, name)["conf"])
+
+
+def presets_named_manna(col: Collection) -> list[int]:
+    return sorted(c["id"] for c in col.decks.all_config() if c["name"] == "manna.cards")
+
+
+def study_one(col: Collection, name: str = "Import Check") -> int:
+    """Answers the deck's next card Easy and returns its id."""
+    col.decks.select(deck_named(col, name)["id"])
+    card = col.sched.getCard()
+    states = col._backend.get_scheduling_states(card.id)
+    col.sched.answer_card(col.sched.build_answer(card=card, states=states, rating=CardAnswer.EASY))
+    return card.id
+
+
+def progress(col: Collection) -> tuple:
+    cards = col.db.all("select id, did, type, queue, due, ivl, factor, reps, lapses, data from cards order by id")
+    return cards, col.db.all("select * from revlog order by id")
+
+
+def without_stamps(conf: dict) -> dict:
+    return {k: v for k, v in conf.items() if k not in ("id", "name", "mod", "usn")}
+
+
 def scenario_preset(pkgs: dict, m: dict, tmp: Path) -> None:
     print("\n== Scenario 4: the manna.cards deck options preset ==")
-    # The deck is "Import Check". The preset is only imported when the user ticks the option.
-    col = Collection(str(tmp / "preset_on.anki2"))
+    # "ticked" is Anki's import option "Import any deck presets".
+    new_id, old_id = m["presetId"], m["oldPresetId"]
+
+    print("\n  -- a: first import, ticked --")
+    col = Collection(str(tmp / "preset_a.anki2"))
     try:
-        import_pkg(col, pkgs["v1"], "v1 with deck presets", with_deck_configs=True)
-        deck = deck_named(col, "Import Check")
-        conf = col.decks.get_config(deck["conf"])
-        check("presets on: deck uses the 'manna.cards' preset", conf["name"] == "manna.cards", conf["name"])
-        check("presets on: the preset allows 5 new cards a day", conf["new"]["perDay"] == 5, conf["new"]["perDay"])
-        import_pkg(col, pkgs["v2"], "v2 with deck presets", with_deck_configs=True)
-        deck = deck_named(col, "Import Check")
-        names = [c["name"] for c in col.decks.all_config()]
-        check("presets on: re-import keeps one 'manna.cards' preset", names.count("manna.cards") == 1, names)
-        check("presets on: re-import keeps the deck on it", col.decks.get_config(deck["conf"])["name"] == "manna.cards")
+        fresh_default = col.decks.get_config(1)
+        import_pkg(col, pkgs["v1"], "v1 ticked", with_deck_configs=True)
+        conf = preset_of(col)
+        check("a: deck uses the 'manna.cards' preset", (conf["id"], conf["name"]) == (new_id, "manna.cards"), conf["name"])
+        check("a: the preset allows 3 new cards a day", conf["new"]["perDay"] == 3, conf["new"]["perDay"])
+        queue = new_queue_guids(col, deck_named(col, "Import Check")["id"])
+        check("a: Anki serves 3 new cards", queue == m["v1Order"][:3], len(queue))
+        ours, theirs = without_stamps(conf), without_stamps(fresh_default)
+        # Anki reads an empty list as seven normal days, which is what its own default spells out.
+        ours["easyDaysPercentages"] = ours["easyDaysPercentages"] or [1.0] * 7
+        ours["new"] = {**ours["new"], "perDay": theirs["new"]["perDay"]}
+        diff = {k: (ours.get(k), theirs.get(k)) for k in ours.keys() | theirs.keys() if ours.get(k) != theirs.get(k)}
+        check("a: the preset otherwise matches Anki's own default", not diff, diff)
+        remembered = col._backend.get_import_anki_package_presets().with_deck_configs
+        check("a: Anki remembers the tick for the next import", remembered)
+        import_pkg(col, pkgs["v2"], "v2 ticked", with_deck_configs=True)
+        check("a: re-import keeps one 'manna.cards' preset", presets_named_manna(col) == [new_id])
+        check("a: re-import keeps the deck on it", preset_of(col)["id"] == new_id)
     finally:
         col.close()
 
-    col = Collection(str(tmp / "preset_off.anki2"))
+    print("\n  -- b, c, f: first import not ticked, study, re-import ticked --")
+    col = Collection(str(tmp / "preset_c.anki2"))
     try:
-        import_pkg(col, pkgs["v1"], "v1 default options")
+        # Other decks: one on Default with a limit of the user's own, one on the user's own preset.
+        default = col.decks.get_config(1)
+        default["new"]["perDay"] = 11
+        col.decks.update_config(default)
+        col.decks.id("On Default")
+        own = col.decks.add_config("My preset")
+        own_deck = col.decks.get(col.decks.id("On my preset"))
+        own_deck["conf"] = own["id"]
+        col.decks.save(own_deck)
+
+        import_pkg(col, pkgs["v1"], "v1 not ticked")
+        check("b: import succeeds and the deck lands on Default", preset_of(col)["id"] == 1, preset_of(col)["name"])
+        check("b: so it gets the limit of the user's Default", preset_of(col)["new"]["perDay"] == 11)
+        check("b: no 'manna.cards' preset is added", presets_named_manna(col) == [])
+        study_one(col)
+        before = progress(col)
+        configs = {c["id"]: c for c in col.decks.all_config()}
+        others = {n: deck_named(col, n) for n in ("Default", "On Default", "On my preset")}
+
+        import_pkg(col, pkgs["v1"], "v1 again, ticked", with_deck_configs=True)
+        check("c: the deck moves to the preset", preset_of(col)["id"] == new_id, preset_of(col)["name"])
+        check("c: at 3 new cards a day", preset_of(col)["new"]["perDay"] == 3)
+        check("f: cards and review history are unchanged", progress(col) == before)
+        after = {c["id"]: c for c in col.decks.all_config()}
+        check("f: Default and the user's own preset are unchanged", all(after[i] == c for i, c in configs.items()))
+        check("f: other decks are unchanged", all(deck_named(col, n) == d for n, d in others.items()))
+
+        import_pkg(col, pkgs["v2"], "v2 not ticked")
+        check("c: a later import without the tick leaves the deck on the preset", preset_of(col)["id"] == new_id)
+    finally:
+        col.close()
+
+    print("\n  -- d: the old preset, 5 a day, already imported --")
+    col = Collection(str(tmp / "preset_d.anki2"))
+    try:
+        import_pkg(col, pkgs["oldPreset"], "old export ticked", with_deck_configs=True)
+        check("d: old export gives 5 a day", (preset_of(col)["id"], preset_of(col)["new"]["perDay"]) == (old_id, 5))
+        study_one(col)
+        before = progress(col)
+        old_conf = col.decks.get_config(old_id)
+        import_pkg(col, pkgs["v1"], "new export ticked", with_deck_configs=True)
+        check("d: the deck moves to 3 new cards a day", preset_of(col)["new"]["perDay"] == 3, preset_of(col)["new"]["perDay"])
+        check("d: cards and review history are unchanged", progress(col) == before)
+        check("d: the old preset stays, unused and unchanged", col.decks.get_config(old_id) == old_conf)
+        note(f"presets named manna.cards: {presets_named_manna(col)}")
+    finally:
+        col.close()
+
+    print("\n  -- e: the user's own limits, then re-import ticked --")
+    col = Collection(str(tmp / "preset_e.anki2"))
+    try:
+        import_pkg(col, pkgs["v1"], "v1 ticked", with_deck_configs=True)
+        conf = preset_of(col)
+        conf["new"]["perDay"] = 7
+        col.decks.update_config(conf)
+        import_pkg(col, pkgs["v2"], "v2 ticked", with_deck_configs=True)
+        check("e: a limit changed in the preset is kept", preset_of(col)["new"]["perDay"] == 7, preset_of(col)["new"]["perDay"])
+
         deck = deck_named(col, "Import Check")
-        conf = col.decks.get_config(deck["conf"])
-        check("defaults: import succeeds and the deck lands on Default", conf["name"] == "Default", conf["name"])
-        check("defaults: no 'manna.cards' preset was added", "manna.cards" not in [c["name"] for c in col.decks.all_config()])
-        import_pkg(col, pkgs["v2"], "v2 default options")
+        deck["newLimit"] = 9
+        col.decks.save(deck)
+        import_pkg(col, pkgs["v2"], "v2 ticked again", with_deck_configs=True)
+        limit = deck_named(col, "Import Check")["newLimit"]
+        check("e: a limit set on Anki's 'This deck' tab is kept", limit == 9, limit)
+
         deck = deck_named(col, "Import Check")
-        check("defaults: re-import keeps the deck on Default", col.decks.get_config(deck["conf"])["name"] == "Default")
-        check("defaults: re-import still updates the notes", col.note_count() == 6, col.note_count())
+        deck["conf"] = col.decks.add_config("My preset")["id"]
+        col.decks.save(deck)
+        import_pkg(col, pkgs["v2"], "v2 not ticked")
+        check("e: not ticked, a deck moved to another preset stays there", preset_of(col)["name"] == "My preset")
+        import_pkg(col, pkgs["v2"], "v2 ticked, deck on another preset", with_deck_configs=True)
+        known("e: ticked, a deck moved to another preset stays there", preset_of(col)["name"] == "My preset", preset_of(col)["name"])
     finally:
         col.close()
 

@@ -34,7 +34,7 @@ Other scripts in `scripts/` run with `npx tsx scripts/<name>.ts`.
 
 ## Anki import check
 
-`scripts/anki-import-check.py` imports generated decks into Anki's own importer and checks that an update keeps scheduling. Run it after changing anything under `src/lib/core/anki/`:
+`scripts/anki-import-check.py` imports generated decks into Anki's own importer and checks that an update keeps scheduling and that the deck options preset works. Run it after changing anything under `src/lib/core/anki/`:
 
 ```bash
 npm run test:anki
@@ -43,3 +43,7 @@ npm run test:anki
 ## Note type invariants
 
 The note type id and its field list (`Reference, Context, Answer, Hint, Info`) must never change, or existing decks stop updating in place. A change to the card template or CSS needs a `TEMPLATE_VERSION` bump and a new `NOTETYPE_MOD` in `src/lib/core/anki/notetype.ts`.
+
+## Deck options preset
+
+Every package carries a "manna.cards" preset with 3 new cards a day. Anki imports it only when "Import any deck presets" is on, and remembers that choice for the next import. It adds the preset once, by id, and never updates it, so users keep their own changes. Leave `MANNA_CONF_ID` in `src/lib/core/anki/apkg.ts` alone: a new id gives every user a second preset. With the option on, a deck the user moved to another preset goes back to this one on each import.
