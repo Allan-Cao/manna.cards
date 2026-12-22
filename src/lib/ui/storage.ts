@@ -105,6 +105,11 @@ export function listRetiredDecks(): RetiredDeck[] {
 		.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The names of all saved decks, the retired ones included. */
+export function savedDeckNames(): string[] {
+	return [...listDecks(), ...listRetiredDecks()].map((deck) => deck.name);
+}
+
 let persistAsked = false;
 
 export function saveDeck(def: DeckDefinition): void {

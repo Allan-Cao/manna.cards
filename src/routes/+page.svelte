@@ -13,6 +13,7 @@
 	} from '#lib/core/catechisms.ts';
 	import {
 		encodeShare,
+		freeDeckName,
 		newDeck,
 		parseDeckDefinition,
 		RetiredCatechismError
@@ -29,6 +30,7 @@
 		listRetiredDecks,
 		loadExport,
 		loadTranslation,
+		savedDeckNames,
 		saveDeck,
 		type RetiredDeck
 	} from '#lib/ui/storage.ts';
@@ -77,7 +79,7 @@
 	function create(name: string, list = '', catechism?: CatechismId) {
 		// A catechism deck has no Bible text, so its translation is never shown or used.
 		const translation = catechism ? 'bsb' : loadTranslation();
-		const def = { ...newDeck(name, translation, catechism), list };
+		const def = { ...newDeck(freeDeckName(name, savedDeckNames()), translation, catechism), list };
 		saveDeck(def);
 		window.umami?.track('new-deck', { source: catechism ?? translation });
 		goto(resolve('/deck/[id]', { id: def.id }));
