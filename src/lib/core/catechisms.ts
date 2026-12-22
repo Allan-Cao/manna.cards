@@ -1,4 +1,4 @@
-/** The bundled catechisms, in the order the picker lists them, and the shape of their text files. */
+/** The bundled catechisms, in the order the home page lists them, and the shape of their text files. */
 
 export type CatechismId = 'wsc' | 'bcc' | 'hsc';
 
@@ -6,7 +6,7 @@ export interface Catechism {
 	id: CatechismId;
 	/** e.g. "WSC", shown on cards. */
 	short: string;
-	/** e.g. "Westminster Shorter Catechism", shown in the picker. */
+	/** e.g. "Westminster Shorter Catechism", shown on the home page. */
 	name: string;
 	/** Number of questions, so lists can be validated without loading the text. */
 	count: number;
@@ -21,7 +21,6 @@ export interface Catechism {
 }
 
 export const CATECHISMS: Record<CatechismId, Catechism> = {
-	wsc: { id: 'wsc', short: 'WSC', name: 'Westminster Shorter Catechism', count: 107 },
 	bcc: {
 		id: 'bcc',
 		short: 'BCC',
@@ -38,6 +37,7 @@ export const CATECHISMS: Record<CatechismId, Catechism> = {
 			{ heading: 'Last Things', first: 136 }
 		]
 	},
+	wsc: { id: 'wsc', short: 'WSC', name: 'Westminster Shorter Catechism', count: 107 },
 	hsc: {
 		id: 'hsc',
 		short: 'HSC',

@@ -24,7 +24,7 @@ describe('CATECHISMS', () => {
 	});
 
 	it('offers one catechism per tradition', () => {
-		expect(Object.keys(CATECHISMS)).toEqual(['wsc', 'bcc', 'hsc']);
+		expect(Object.keys(CATECHISMS)).toEqual(['bcc', 'wsc', 'hsc']);
 	});
 
 	it('retires The Baptist Catechism without touching the one for children', () => {
