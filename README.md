@@ -30,7 +30,7 @@ Two things to know about Anki:
 
 ## Privacy
 
-The live site counts visits and a few actions (such as creating or exporting a deck) with [Umami](https://umami.is/), which sets no cookies and runs on servers run by Fidelis Technology, the site owner's company. Your passage lists, deck names and share links are not sent. Umami does not store your IP address, but the analytics server's access logs keep it for up to about 90 days. See the [privacy policy](https://fidelistech.ca/privacy-policy/) and the tracking code in [src/app.html](src/app.html).
+The live site counts visits and a few actions (such as creating or exporting a deck) with [Umami](https://umami.is/), which sets no cookies. Your passage lists, deck names and share links are not sent. See the [privacy policy](https://fidelistech.ca/privacy-policy/) and the tracking code in [src/app.html](src/app.html).
 
 ## Translations
 
