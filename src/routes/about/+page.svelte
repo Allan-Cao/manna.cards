@@ -8,7 +8,7 @@
 	const questions: { q: string; a: string }[] = [
 		{
 			q: 'Why memorize with Anki?',
-			a: 'Anki is a flash card app that waits longer to show a card each time you remember it. Verses you know well come up rarely, so you can keep them while you learn new ones.'
+			a: 'The blessed man meditates on the law of the LORD "day and night" (Psalm 1:2). Anki helps with that: it is a flash card app that waits longer to show a card each time you remember it. Verses you know well come up rarely, so you can keep them while you learn new ones.'
 		},
 		{
 			q: 'What is on a card?',
