@@ -19,7 +19,7 @@ adapter-static builds into `build/` with the app shell as `404.html`. Client-onl
 
 Hosting is Cloudflare Workers static assets. `static/_headers` caches the hashed files under `/_app/immutable/`. `npm run deploy` ships prod (`wrangler.production.toml`: the `manna-cards` Worker on manna.cards, static files only, no Worker script). `wrangler.toml` is the `bible-memorization` Worker (assets plus the ESV proxy in `worker/`): `npm run deploy:beta` ships the open beta (production build, no ESV) to bible-memorization.allancao.workers.dev; `npm run deploy:esv` uploads an ESV-enabled version to the `esv-` preview URL without deploying it.
 
-ESV is preview-only until Crossway confirms the open questions in `docs/esv-crossway-questions.md`. Never deploy ESV to prod or the beta, never expose the API key to the client, and never commit ESV text (tests use synthetic text).
+ESV is preview-only until Crossway confirms by email that it is allowed. Never deploy ESV to prod or the beta, never expose the API key to the client, and never commit ESV text (tests use synthetic text).
 
 ## Conventions
 
