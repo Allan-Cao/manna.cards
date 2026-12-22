@@ -37,4 +37,4 @@ Crossway's API terms say the ESV text may not be used, accessed or processed by 
 
 ## Working with Claude
 
-- Use subagents liberally: hand investigation and implementation to Sonnet or Haiku subagents, and keep the main session for coordination and decisions, to preserve its context.
+- Do the work in subagents to keep the main session's context clear, using Opus 5.6 or Sonnet 5.6 at medium effort. The main session coordinates and decides.
