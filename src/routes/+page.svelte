@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Meta from '#lib/ui/Meta.svelte';
 	import { SITE_NAME, SITE_ORIGIN } from '#lib/ui/site.ts';
-	import { DropdownMenu, RadioGroup } from 'bits-ui';
+	import { DropdownMenu } from 'bits-ui';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -18,10 +18,9 @@
 		RetiredCatechismError
 	} from '#lib/core/deckdef.ts';
 	import { passageCount } from '#lib/core/editor.ts';
-	import type { DeckDefinition, TranslationId } from '#lib/core/model.ts';
+	import type { DeckDefinition } from '#lib/core/model.ts';
 	import { TRANSLATIONS } from '#lib/core/translations.ts';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
-	import CatechismSelect from '#lib/ui/CatechismSelect.svelte';
 	import { downloadDeckFile } from '#lib/ui/browser.ts';
 	import ShareDialog from '#lib/ui/ShareDialog.svelte';
 	import {
@@ -29,11 +28,11 @@
 		listDecks,
 		listRetiredDecks,
 		loadExport,
+		loadTranslation,
 		saveDeck,
 		type RetiredDeck
 	} from '#lib/ui/storage.ts';
-	import { button, field, focus, label, link, muted, primary } from '#lib/ui/styles.ts';
-	import TranslationSelect from '#lib/ui/TranslationSelect.svelte';
+	import { button, focus, link, muted, primary } from '#lib/ui/styles.ts';
 	import ot from '../../presets/ot.txt?raw';
 	import nt from '../../presets/nt.txt?raw';
 	import romansRoad from '../../presets/romans-road.txt?raw';
@@ -49,15 +48,17 @@
 		ready = true;
 	});
 
-	let name = $state('');
-	let kind = $state<'bible' | 'catechism'>('bible');
-	let catechism = $state<CatechismId>('wsc');
-	let translation = $state<TranslationId>('bsb');
 	let deleting = $state<{ id: string; name: string } | null>(null);
 	let sharing = $state<DeckDefinition | null>(null);
 	/** Until the page runs here it cannot know, so the prerendered page greets a first visit. */
 	const hasDecks = $derived(decks.length > 0 || retired.length > 0);
 	const menuItem = `flex min-h-11 cursor-default items-center rounded px-3 text-sm data-highlighted:text-accent data-highlighted:underline dark:data-highlighted:text-accent-dark ${focus}`;
+	const rowList =
+		'divide-y divide-line rounded-lg border border-line dark:divide-line-dark dark:border-line-dark';
+	/** A row's name and its details, which wrap under the name when they do not fit beside it. */
+	const rowContent = `group flex flex-wrap items-baseline justify-between gap-x-6 rounded-lg px-4 py-3 ${focus}`;
+	const rowName =
+		'min-w-0 font-medium break-words group-hover:text-accent group-hover:underline dark:group-hover:text-accent-dark';
 	let fileError = $state('');
 
 	function exported(def: DeckDefinition): string {
@@ -73,18 +74,31 @@
 		return `${TRANSLATIONS[def.translation].short} · ${n} ${n === 1 ? 'passage' : 'passages'}`;
 	}
 
-	function create(deckName: string, list = '', catechism?: CatechismId) {
-		const def = { ...newDeck(deckName.trim(), translation, catechism), list };
+	function create(name: string, list = '', catechism?: CatechismId) {
+		// A catechism deck has no Bible text, so its translation is never shown or used.
+		const translation = catechism ? 'bsb' : loadTranslation();
+		const def = { ...newDeck(name, translation, catechism), list };
 		saveDeck(def);
 		window.umami?.track('new-deck', { source: catechism ?? translation });
 		goto(resolve('/deck/[id]', { id: def.id }));
 	}
 
+	const passageDecks = [
+		{ name: 'Romans Road', deckName: 'Romans Road', list: romansRoad },
+		{ name: 'Old Testament verses', deckName: 'Old Testament Memory Verses', list: ot },
+		{ name: 'New Testament verses', deckName: 'New Testament Memory Verses', list: nt }
+	].map(({ name, deckName, list }) => ({
+		name,
+		count: `${passageCount({ ...newDeck(deckName, 'bsb'), list })} passages`,
+		start: () => create(deckName, list)
+	}));
+
 	/** A catechism deck starts with every question, under its section headings if it has them. */
-	function createFromForm() {
-		if (kind === 'bible') return create(name || 'Memory verses');
-		create(name || CATECHISMS[catechism].name, defaultQuestionList(catechism), catechism);
-	}
+	const catechismDecks = Object.values(CATECHISMS).map(({ id, name, count }) => ({
+		name,
+		count: `${count} questions`,
+		start: () => create(name, defaultQuestionList(id), id)
+	}));
 
 	/** A deck file goes through /open, so a deck that is already here is handled the same way. */
 	async function openFile(event: Event & { currentTarget: HTMLInputElement }) {
@@ -123,7 +137,7 @@
 <Meta
 	title="manna.cards"
 	path="/"
-	description="Make free Anki flash cards for memorizing Scripture. Type a list of Bible passages or choose a catechism, and download a deck for Anki."
+	description="Make free Anki flash cards for memorizing Scripture and catechisms. Start from a ready-made deck or type your own list of Bible passages."
 />
 <svelte:head>
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -- static JSON with < escaped -->
@@ -161,167 +175,118 @@
 	</DropdownMenu.Root>
 {/snippet}
 
-<main class="mx-auto max-w-[1180px] px-4 py-8 lg:py-10">
-	<div class="flex flex-col gap-10 lg:flex-row lg:items-start lg:gap-12">
-		{#if hasDecks}
-			<section aria-labelledby="decks-heading" class="min-w-0 lg:flex-1">
-				<h1 id="decks-heading" class="font-heading text-2xl font-bold tracking-tight">
+{#snippet starters(rows: { name: string; count: string; start: () => void }[])}
+	<ul class={rowList}>
+		{#each rows as row (row.name)}
+			<li>
+				<button
+					type="button"
+					class="{rowContent} w-full text-left disabled:cursor-not-allowed"
+					disabled={!ready}
+					onclick={row.start}
+				>
+					<span class={rowName}>{row.name}</span>
+					<span class="text-sm {muted}">{row.count}</span>
+				</button>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
+<main class="mx-auto flex max-w-[1180px] flex-col gap-11 px-4 py-10">
+	<div>
+		<div
+			class="flex flex-wrap justify-between gap-x-6 {hasDecks
+				? 'items-center gap-y-3'
+				: 'items-end gap-y-5'}"
+		>
+			{#if hasDecks}
+				<h1 id="decks-heading" class="font-heading text-3xl font-bold tracking-tight">
 					Your decks
 				</h1>
-				<ul
-					class="mt-3 divide-y divide-line rounded-lg border border-line bg-paper dark:divide-line-dark dark:border-line-dark dark:bg-paper-dark"
-				>
-					{#each decks as def (def.id)}
-						<li class="flex items-center gap-2 pr-1">
-							<a
-								href={resolve('/deck/[id]', { id: def.id })}
-								class="min-w-0 flex-1 rounded-lg px-4 py-3 {focus}"
-							>
-								<span class="block font-medium break-words">{def.name}</span>
-								<span class="block text-sm {muted}">{summary(def)} · {exported(def)}</span>
-							</a>
-							{@render menu(def, def)}
-						</li>
-					{/each}
-					{#each retired as deck (deck.id)}
-						<li class="flex items-center gap-2 pr-1">
-							<a
-								href={resolve('/deck/[id]', { id: deck.id })}
-								class="min-w-0 flex-1 rounded-lg px-4 py-3 {focus}"
-							>
-								<span class="block font-medium break-words">{deck.name}</span>
-								<span class="block text-sm {muted}"
-									>{withArticle(deck.catechism, true)} is no longer available.</span
-								>
-							</a>
-							{@render menu(deck)}
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{:else}
-			<section class="lg:flex-1">
-				<h1 class="font-heading text-3xl font-bold tracking-tight">Memorize Scripture with Anki</h1>
-				<p class="mt-3 text-lg {muted}">
-					Build a deck from Bible passages or a catechism, then import it into
-					<a class={link} href="https://apps.ankiweb.net/">Anki</a>.
-				</p>
-			</section>
-		{/if}
-
-		<section aria-labelledby="new-heading" class="lg:w-96 lg:shrink-0">
-			<h2 id="new-heading" class="font-heading text-xl font-bold">New deck</h2>
-			<form
-				class="mt-3 space-y-4"
-				onsubmit={(e) => {
-					e.preventDefault();
-					createFromForm();
-				}}
-			>
-				<RadioGroup.Root
-					bind:value={() => kind, (v) => (kind = v as 'bible' | 'catechism')}
-					aria-label="Content"
-					class="grid grid-cols-2 gap-2"
-				>
-					{#each [{ value: 'bible', label: 'Bible passages' }, { value: 'catechism', label: 'Catechism' }] as option (option.value)}
-						<RadioGroup.Item
-							value={option.value}
-							class="flex min-h-11 items-center gap-2 rounded-md border border-field px-3 text-left text-sm font-medium data-[state=checked]:border-accent data-[state=checked]:text-accent dark:border-field-dark dark:data-[state=checked]:border-accent-dark dark:data-[state=checked]:text-accent-dark {focus}"
-						>
-							{#snippet children({ checked })}
-								<span
-									aria-hidden="true"
-									class="flex size-4 shrink-0 items-center justify-center rounded-full border border-current"
-								>
-									{#if checked}<span class="size-2 rounded-full bg-current"></span>{/if}
-								</span>
-								{option.label}
-							{/snippet}
-						</RadioGroup.Item>
-					{/each}
-				</RadioGroup.Root>
-				{#if kind === 'bible'}
-					<div>
-						<label for="new-translation" class={label}>Translation</label>
-						<div class="mt-1">
-							<TranslationSelect id="new-translation" bind:value={translation} />
-						</div>
-					</div>
-				{:else}
-					<div>
-						<label for="new-catechism" class={label}>Catechism</label>
-						<div class="mt-1"><CatechismSelect id="new-catechism" bind:value={catechism} /></div>
-					</div>
-				{/if}
+			{:else}
 				<div>
-					<label for="new-name" class={label}>Name (optional)</label>
-					<input
-						id="new-name"
-						class="{field} mt-1"
-						bind:value={name}
-						placeholder={kind === 'bible' ? 'Memory verses' : CATECHISMS[catechism].name}
-						autocomplete="off"
-					/>
-				</div>
-				<button type="submit" class="{primary} min-h-11 w-full" disabled={!ready}>
-					Create deck
-				</button>
-			</form>
-
-			{#if kind === 'bible'}
-				<p class="mt-6 text-sm {muted}">
-					Or start from the verses on <a
-						class={link}
-						href="https://billygrahamlibrary.org/decision-card/"
-						target="_blank">Billy Graham's decision card</a
-					>:
-				</p>
-				<div class="mt-2 grid grid-cols-2 gap-2">
-					<button
-						type="button"
-						class="{button} min-h-11"
-						disabled={!ready}
-						onclick={() => create('Old Testament Memory Verses', ot)}
-					>
-						Old Testament verses
-					</button>
-					<button
-						type="button"
-						class="{button} min-h-11"
-						disabled={!ready}
-						onclick={() => create('New Testament Memory Verses', nt)}
-					>
-						New Testament verses
-					</button>
-				</div>
-				<p class="mt-4 text-sm {muted}">Or learn the way of salvation in five verses:</p>
-				<div class="mt-2">
-					<button
-						type="button"
-						class="{button} min-h-11 w-full"
-						disabled={!ready}
-						onclick={() => create('Romans Road', romansRoad)}
-					>
-						Romans Road
-					</button>
+					<h1 class="font-heading text-3xl font-bold tracking-tight">
+						Memorize Scripture and catechisms
+					</h1>
+					<p class="mt-3 text-lg {muted}">
+						Choose a deck below or make your own, then study it in
+						<a class={link} href="https://apps.ankiweb.net/">Anki</a>.
+					</p>
 				</div>
 			{/if}
-
-			<label
-				class="{button} mt-8 cursor-pointer focus-within:outline-2 focus-within:outline-accent dark:focus-within:outline-accent-dark"
-			>
-				Open a deck file…
-				<input
-					type="file"
-					accept=".json,application/json"
-					class="sr-only"
+			<div class="flex flex-wrap gap-2">
+				<label
+					class="{button} relative min-h-11 cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent has-disabled:cursor-not-allowed has-disabled:opacity-50 dark:has-focus-visible:outline-accent-dark"
+				>
+					Open a deck file…
+					<input
+						type="file"
+						accept=".json,application/json"
+						class="sr-only"
+						disabled={!ready}
+						onchange={openFile}
+					/>
+				</label>
+				<button
+					type="button"
+					class="{primary} min-h-11 px-4"
 					disabled={!ready}
-					onchange={openFile}
-				/>
-			</label>
-			{#if fileError}<p role="alert" class="mt-2 text-sm text-red-700 dark:text-red-400">
+					onclick={() => create('Memory verses')}
+				>
+					New deck
+				</button>
+			</div>
+			{#if fileError}
+				<p
+					role="alert"
+					class="w-full text-sm break-words text-red-700 sm:text-right dark:text-red-400"
+				>
 					{fileError}
-				</p>{/if}
+				</p>
+			{/if}
+		</div>
+
+		{#if hasDecks}
+			<ul aria-labelledby="decks-heading" class="{rowList} mt-4">
+				{#each decks as def (def.id)}
+					<li class="flex items-center gap-2 pr-1">
+						<a href={resolve('/deck/[id]', { id: def.id })} class="{rowContent} min-w-0 flex-1">
+							<span class={rowName}>{def.name}</span>
+							<span class="text-sm {muted}">{summary(def)} · {exported(def)}</span>
+						</a>
+						{@render menu(def, def)}
+					</li>
+				{/each}
+				{#each retired as deck (deck.id)}
+					<li class="flex items-center gap-2 pr-1">
+						<a href={resolve('/deck/[id]', { id: deck.id })} class="{rowContent} min-w-0 flex-1">
+							<span class={rowName}>{deck.name}</span>
+							<span class="text-sm {muted}">
+								{withArticle(deck.catechism, true)} is no longer available.
+							</span>
+						</a>
+						{@render menu(deck)}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</div>
+
+	<div class="grid items-start gap-x-10 gap-y-8 md:grid-cols-2">
+		<section aria-labelledby="passages-heading" class="min-w-0 space-y-3">
+			<h2 id="passages-heading" class="font-heading text-xl font-bold">Ready-made passages</h2>
+			{@render starters(passageDecks)}
+			<p class="text-sm {muted}">
+				The Old and New Testament verses are from
+				<a class={link} href="https://billygrahamlibrary.org/decision-card/" target="_blank"
+					>Billy Graham's decision card</a
+				>.
+			</p>
+		</section>
+		<section aria-labelledby="catechisms-heading" class="min-w-0 space-y-3">
+			<h2 id="catechisms-heading" class="font-heading text-xl font-bold">Catechisms</h2>
+			{@render starters(catechismDecks)}
 		</section>
 	</div>
 </main>

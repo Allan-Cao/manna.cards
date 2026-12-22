@@ -2,16 +2,11 @@ import { expect, test, type Download } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
+import { startDeck } from './decks.ts';
 
 test('make a catechism deck, narrow its list and export it', async ({ page }) => {
-	await page.goto('/');
+	await startDeck(page, 'Westminster Shorter Catechism');
 	await page.getByLabel('Name').fill('Shorter Catechism');
-	await page.getByRole('radio', { name: 'Catechism' }).click();
-	await page.getByLabel('Catechism', { exact: true }).click();
-	await page.getByRole('option', { name: 'Westminster Shorter Catechism' }).click();
-	await expect(page.getByLabel('Translation')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Create deck' }).click();
-	await expect(page).toHaveURL(/\/deck\/[a-z0-9]+$/);
 
 	// A new deck starts with every question.
 	const list = page.getByLabel('Questions');
@@ -50,13 +45,8 @@ test('make a catechism deck, narrow its list and export it', async ({ page }) =>
 test('a long answer is asked in parts, whose breaks can be moved and are kept', async ({
 	page
 }) => {
-	await page.goto('/');
+	await startDeck(page, 'Westminster Shorter Catechism');
 	await page.getByLabel('Name').fill('Effectual calling');
-	await page.getByRole('radio', { name: 'Catechism' }).click();
-	await page.getByLabel('Catechism', { exact: true }).click();
-	await page.getByRole('option', { name: 'Westminster Shorter Catechism' }).click();
-	await page.getByRole('button', { name: 'Create deck' }).click();
-	await expect(page).toHaveURL(/\/deck\/[a-z0-9]+$/);
 
 	await page.getByLabel('Questions').fill('1\n31');
 	await expect(page.getByText('2 questions · 3 cards')).toBeVisible();
@@ -103,12 +93,7 @@ test('a long answer is asked in parts, whose breaks can be moved and are kept', 
 test('a Baptist Catechism for Children deck starts with its sections and credits the church', async ({
 	page
 }) => {
-	await page.goto('/');
-	await page.getByRole('radio', { name: 'Catechism' }).click();
-	await page.getByLabel('Catechism', { exact: true }).click();
-	await page.getByRole('option', { name: 'The Baptist Catechism for Children' }).click();
-	await page.getByRole('button', { name: 'Create deck' }).click();
-	await expect(page).toHaveURL(/\/deck\/[a-z0-9]+$/);
+	await startDeck(page, 'The Baptist Catechism for Children');
 
 	const list = page.getByLabel('Questions');
 	await expect(list).toHaveValue(/^# God, Man and Sin\n1-37\n# Salvation\n38-72\n/);
@@ -145,12 +130,7 @@ test('a Compendium deck starts with its parts, keeps the Creed a line per articl
 }) => {
 	const credit =
 		"Compendium of the Heidelberg Catechism (Faukelius, 1608), tr. Archibald Laidlie (1767), as printed in the Reformed Protestant Dutch Church's Psalms and Hymns (1860). Public domain.";
-	await page.goto('/');
-	await page.getByRole('radio', { name: 'Catechism' }).click();
-	await page.getByLabel('Catechism', { exact: true }).click();
-	await page.getByRole('option', { name: 'Compendium of the Heidelberg Catechism' }).click();
-	await page.getByRole('button', { name: 'Create deck' }).click();
-	await expect(page).toHaveURL(/\/deck\/[a-z0-9]+$/);
+	await startDeck(page, 'Compendium of the Heidelberg Catechism');
 
 	const list = page.getByLabel('Questions');
 	await expect(list).toHaveValue(

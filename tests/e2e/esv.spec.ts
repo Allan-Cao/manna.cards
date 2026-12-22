@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { newDeck } from './decks.ts';
 
 /**
  * The ESV proxy is mocked with made-up text in the API's format: real ESV text must never be
@@ -26,14 +27,12 @@ async function mockEsv(page: Page): Promise<string[]> {
 }
 
 async function newEsvDeck(page: Page) {
-	await page.goto('/');
+	await newDeck(page, 'ESV deck');
 	const translation = page.getByLabel('Translation');
 	await translation.click();
 	const option = page.getByRole('option', { name: 'English Standard Version (ESV)' });
 	test.skip((await option.count()) === 0, 'The ESV is not enabled on this build');
 	await option.click();
-	await page.getByLabel('Name').fill('ESV deck');
-	await page.getByRole('button', { name: 'Create deck' }).click();
 }
 
 test('an ESV deck fetches its verses in few requests and shows the notice', async ({ page }) => {

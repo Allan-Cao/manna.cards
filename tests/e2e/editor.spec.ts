@@ -1,9 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { newDeck as openNewDeck } from './decks.ts';
 
 async function newDeck(page: Page, list: string) {
-	await page.goto('/');
-	await page.getByLabel('Name').fill('Editor deck');
-	await page.getByRole('button', { name: 'Create deck' }).click();
+	await openNewDeck(page, 'Editor deck');
 	await page.getByLabel('Passages').fill(list);
 }
 
@@ -141,7 +140,9 @@ test('a deck open in two tabs follows the changes made in the other', async ({ p
 	await other.getByRole('menuitem', { name: 'Delete' }).click();
 	await other.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(page).toHaveURL(/\/$/);
-	await expect(page.getByRole('heading', { name: 'Memorize Scripture with Anki' })).toBeVisible();
+	await expect(
+		page.getByRole('heading', { name: 'Memorize Scripture and catechisms' })
+	).toBeVisible();
 });
 
 test('a deck the browser will not store comes with a warning', async ({ page }) => {
@@ -176,8 +177,7 @@ test.describe('on a phone', () => {
 	test.use({ viewport: { width: 390, height: 844 } });
 
 	test('the list and the cards are tabs, with export always at hand', async ({ page }) => {
-		await page.goto('/');
-		await page.getByRole('button', { name: 'Create deck' }).click();
+		await openNewDeck(page);
 		await expect(page.getByRole('tab', { name: 'Passages' })).toHaveAttribute(
 			'aria-selected',
 			'true'

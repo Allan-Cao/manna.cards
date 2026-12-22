@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import type { Download, Page } from '@playwright/test';
+import { chooseTranslation, newDeck, recordEvents } from './decks.ts';
 
 async function exportDeck(page: Page): Promise<Uint8Array> {
 	const download: Promise<Download> = page.waitForEvent('download');
@@ -14,10 +15,7 @@ async function exportDeck(page: Page): Promise<Uint8Array> {
 }
 
 test('make, fix, export, update and share a deck', async ({ page, browser, browserName }) => {
-	await page.goto('/');
-	await page.getByLabel('Name').fill('Smoke deck');
-	await page.getByRole('button', { name: 'Create deck' }).click();
-	await expect(page).toHaveURL(/\/deck\/[a-z0-9]+$/);
+	await newDeck(page, 'Smoke deck');
 
 	// An invalid line is reported with its line number and blocks the export.
 	const list = page.getByLabel('Passages');
@@ -131,12 +129,8 @@ test('every page has the footer', async ({ page }) => {
 });
 
 test('an LSV deck carries the CC BY-SA credit in its description', async ({ page }) => {
-	await page.goto('/');
-	await page.getByLabel('Name').fill('Smoke deck');
-	await page.getByLabel('Translation').click();
-	await page.getByRole('option', { name: 'Literal Standard Version (LSV)' }).click();
-	await page.getByRole('button', { name: 'Create deck' }).click();
-	await expect(page).toHaveURL(/\/deck\/[a-z0-9]+$/);
+	await newDeck(page, 'Smoke deck');
+	await chooseTranslation(page, 'Literal Standard Version (LSV)');
 	await page.getByLabel('Passages').fill('John 3:16');
 	await expect(page.getByText('1 passage · 1 verse · 1 card')).toBeVisible();
 	await expect(page.getByText('copyright © 2020 Covenant Press')).toBeVisible();
@@ -159,24 +153,15 @@ test('analytics gets no deck id or deck name', async ({ page }) => {
 });
 
 test('exporting a deck is counted once', async ({ page }) => {
-	// Stands in for the Umami script, which leaves an existing window.umami in place.
-	await page.route('https://analytics.fidelistech.ca/**', (route) => route.abort());
-	await page.addInitScript(() => {
-		const events: unknown[] = [];
-		Object.assign(window, { events, umami: { track: (...args: unknown[]) => events.push(args) } });
-	});
-	await page.goto('/');
-	await page.getByLabel('Name').fill('Smoke deck');
-	await page.getByRole('button', { name: 'Create deck' }).click();
+	const events = await recordEvents(page);
+	await newDeck(page, 'Smoke deck');
 	await page.getByLabel('Passages').fill('John 3:16');
 	await expect(page.getByText('1 passage · 1 verse · 1 card')).toBeVisible();
 	await exportDeck(page);
-	await expect
-		.poll(() => page.evaluate(() => (window as unknown as { events: unknown[] }).events))
-		.toEqual([
-			['new-deck', { source: 'bsb' }],
-			['export-apkg', { source: 'bsb', passages: 1 }]
-		]);
+	await expect.poll(events).toEqual([
+		['new-deck', { source: 'bsb' }],
+		['export-apkg', { source: 'bsb', passages: 1 }]
+	]);
 });
 
 test('the about page says what is recorded and where to write', async ({ page }) => {
