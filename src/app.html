@@ -5,7 +5,8 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
 		<script>
-			// Deck ids are random per deck, so report every deck page as one path.
+			// Deck ids are random per deck, so report every deck page as one path. A deck page's
+			// title holds the deck's name, so no title is sent.
 			function mannaBeforeSend(type, payload) {
 				// Works whether Umami sends a path or a full URL, and also covers the referrer.
 				var deck = /^((?:[a-z]+:)?\/\/[^/]+)?\/deck\/[^/?#]+/i;
@@ -14,6 +15,7 @@
 						payload[key] = payload[key].replace(deck, '$1/deck/[id]');
 					}
 				}
+				if (payload) delete payload.title;
 				return payload;
 			}
 		</script>

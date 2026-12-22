@@ -151,3 +151,13 @@ test('an LSV deck carries the CC BY-SA credit in its description', async ({ page
 	expect(collection).toContain('https://creativecommons.org/licenses/by-sa/4.0/');
 	expect(collection).toContain('John 3:16 · <a href="https://lsvbible.com">LSV</a>');
 });
+
+test('analytics gets no deck id or deck name', async ({ page }) => {
+	await page.goto('/about');
+	const sent = await page.evaluate(() =>
+		(
+			window as unknown as { mannaBeforeSend(type: string, payload: object): object }
+		).mannaBeforeSend('event', { url: '/deck/abc123', title: 'My deck · manna.cards' })
+	);
+	expect(sent).toEqual({ url: '/deck/[id]' });
+});
