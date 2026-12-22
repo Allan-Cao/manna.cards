@@ -10,6 +10,8 @@ import type { Break, DeckDefinition, TranslationId } from './model.ts';
 import { TRANSLATIONS } from './translations.ts';
 
 const DEFAULT_NAME = 'manna.cards';
+/** What a deck from "New deck" is called, with a number if that is taken. */
+export const NEW_DECK_NAME = 'Memory verses';
 /** A share link never unpacks to more than this many bytes of JSON, however small the link. */
 export const MAX_SHARE_BYTES = 1_000_000;
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -38,6 +40,25 @@ export function newDeck(
 export function cleanDeckName(name: string): string {
 	const clean = name.replace(/\s+/g, ' ').replace(/:{2,}/g, ':').trim();
 	return clean || DEFAULT_NAME;
+}
+
+/**
+ * `name`, or `name 2`, `name 3` and so on when a deck in `taken` has it already: Anki would put
+ * the cards of both in one deck.
+ */
+export function freeDeckName(name: string, taken: Iterable<string>): string {
+	const used = new Set(Array.from(taken, ankiNameKey));
+	let free = name;
+	for (let n = 2; used.has(ankiNameKey(free)); n++) free = `${name} ${n}`;
+	return free;
+}
+
+/**
+ * Equal for names that Anki's importer (tried with 26.9.4) takes for the same deck: it ignores case,
+ * outer spaces and Unicode form, but not accents. Upper case first, so that "ß" equals "SS".
+ */
+function ankiNameKey(name: string): string {
+	return cleanDeckName(name).normalize('NFC').toUpperCase().toLowerCase();
 }
 
 /** Thrown for a deck that is otherwise valid but asks for a catechism the app no longer offers. */

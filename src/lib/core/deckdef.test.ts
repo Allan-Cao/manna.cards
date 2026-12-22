@@ -3,6 +3,7 @@ import {
 	cleanDeckName,
 	decodeShare,
 	encodeShare,
+	freeDeckName,
 	MAX_SHARE_BYTES,
 	newDeck,
 	parseDeckDefinition,
@@ -57,6 +58,32 @@ describe('cleanDeckName', () => {
 	it('falls back when empty', () => {
 		expect(cleanDeckName('   ')).toBe('manna.cards');
 		expect(cleanDeckName('')).toBe('manna.cards');
+	});
+});
+
+describe('freeDeckName', () => {
+	it('keeps a name no deck has', () => {
+		expect(freeDeckName('Memory verses', [])).toBe('Memory verses');
+		expect(freeDeckName('Memory verses', ['Memory verses 2', 'Romans Road'])).toBe('Memory verses');
+	});
+
+	it('adds the first free number, from 2', () => {
+		expect(freeDeckName('Memory verses', ['Memory verses'])).toBe('Memory verses 2');
+		expect(freeDeckName('Memory verses', ['Memory verses 2', 'Memory verses'])).toBe(
+			'Memory verses 3'
+		);
+		expect(freeDeckName('Memory verses', ['Memory verses', 'Memory verses 3'])).toBe(
+			'Memory verses 2'
+		);
+	});
+
+	it('compares names as Anki does: by letters, not case, outer spaces or Unicode form', () => {
+		expect(freeDeckName('Memory verses', [' memory VERSES ', 'MEMORY VERSES 2'])).toBe(
+			'Memory verses 3'
+		);
+		expect(freeDeckName('Caf\u00e9', ['CAFE\u0301'])).toBe('Caf\u00e9 2');
+		expect(freeDeckName('Stra\u00dfe', ['STRASSE'])).toBe('Stra\u00dfe 2');
+		expect(freeDeckName('Caf\u00e9', ['Cafe'])).toBe('Caf\u00e9');
 	});
 });
 
