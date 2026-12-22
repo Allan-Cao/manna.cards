@@ -89,6 +89,12 @@
 				</Accordion.Item>
 			{/each}
 		</Accordion.Root>
+		<p class="mt-4">
+			Questions or feedback? Email
+			<a class={link} href="mailto:allan@fidelistech.ca?subject=manna.cards%20feedback"
+				>allan@fidelistech.ca</a
+			>
+		</p>
 	</section>
 
 	<section id="texts" aria-labelledby="texts-heading" class="space-y-6">
