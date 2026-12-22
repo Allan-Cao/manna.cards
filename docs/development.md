@@ -47,3 +47,7 @@ The note type id and its field list (`Reference, Context, Answer, Hint, Info`) m
 ## Deck options preset
 
 Every package carries a "manna.cards" preset with 3 new cards a day. Anki imports it only when "Import any deck presets" is on, and remembers that choice for the next import. It adds the preset once, by id, and never updates it, so users keep their own changes. Leave `MANNA_CONF_ID` in `src/lib/core/anki/apkg.ts` alone: a new id gives every user a second preset. With the option on, a deck the user moved to another preset goes back to this one on each import.
+
+## Other languages
+
+See [Bibles in other languages](other-languages.md) for the translations and code changes already looked into.
