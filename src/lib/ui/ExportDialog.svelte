@@ -2,7 +2,7 @@
 	import type { ExportReport } from './browser.ts';
 	import CopyField from './CopyField.svelte';
 	import Modal from './Modal.svelte';
-	import { link, notice } from './styles.ts';
+	import { notice } from './styles.ts';
 
 	let {
 		open = $bindable(false),
@@ -31,31 +31,13 @@
 		{/if}
 		<p>
 			Open <strong class="break-all">{report.fileName}</strong> with Anki, or choose
-			<strong>File › Import</strong> in Anki. Leave the import options as they are.
+			<strong>File › Import</strong> in Anki.
 		</p>
 
-		<section aria-labelledby="limit-heading">
-			<h3 id="limit-heading" class="font-semibold text-ink dark:text-ink-dark">New cards a day</h3>
-			<p class="mt-1">
-				Anki starts decks at 20 new cards a day, which is a lot for memorizing. We suggest 5.
-			</p>
-			<p class="mt-2">
-				In Anki, click the gear beside the deck, choose <strong>Options</strong>, set
-				<strong>New cards/day</strong>
-				to 5 and click <strong>Save</strong>. This changes the deck’s preset, so every deck that
-				uses it gets the same limit. To give one deck its own limit, use the
-				<strong>This deck</strong>
-				tab beside <strong>New cards/day</strong>.
-			</p>
-			<p class="mt-2">
-				<a
-					class={link}
-					href="https://docs.ankiweb.net/deck-options.html#daily-limits"
-					target="_blank"
-					rel="noreferrer">Anki’s guide to daily limits</a
-				>
-			</p>
-		</section>
+		<p>
+			When you import, turn on <strong>Import any deck presets</strong>. It sets the deck to 3 new
+			cards a day; Anki’s own default is 20.
+		</p>
 
 		{#if !changes.firstExport}
 			<section aria-labelledby="changes-heading">

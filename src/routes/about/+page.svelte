@@ -16,7 +16,7 @@
 		},
 		{
 			q: 'How do I get the deck into Anki?',
-			a: 'Choose Export for Anki, then open the .apkg file with Anki, or choose File › Import in Anki. Leave the import options as they are. Anki starts decks at 20 new cards a day, which is a lot for memorizing, so we suggest 5: open the deck’s Options in Anki and set New cards/day. Anki does not let a deck file set it.'
+			a: 'Choose Export for Anki, then open the .apkg file with Anki, or choose File › Import in Anki. In the import options, turn on “Import any deck presets” and leave the rest as they are. It sets the deck to 3 new cards a day; Anki’s own default is 20. To change the number later, open the deck’s Options in Anki and set New cards/day. Your number is kept when you import the deck again.'
 		},
 		{
 			q: 'Can I change a deck I already imported?',

@@ -1,5 +1,9 @@
 export const changelog: { date: string; note: string }[] = [
 	{
+		date: '2026-12-21',
+		note: 'Decks now come with a limit of 3 new cards a day. Turn on “Import any deck presets” when you import to use it.'
+	},
+	{
 		date: '2026-11-26',
 		note: 'Added the Literal Standard Version (LSV), by Covenant Press under CC BY-SA 4.0. Decks in it carry the credit and license in their description.'
 	},
