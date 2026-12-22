@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
-import { ankiDeckId, writeApkg } from '../src/lib/core/anki/apkg.ts';
+import { ankiDeckId, MANNA_CONF_ID, writeApkg } from '../src/lib/core/anki/apkg.ts';
 import { MODEL_ID } from '../src/lib/core/anki/notetype.ts';
 import type { DeckBuild, NoteSpec } from '../src/lib/core/model.ts';
 
@@ -96,20 +96,46 @@ const collideB: DeckBuild = {
 
 export const TEMPLATE_MARKER = '/* template bump check */';
 
-/** The v2 package as a later TEMPLATE_VERSION would write it: newer note type mod, changed CSS. */
-function withBumpedTemplate(bytes: Uint8Array, SQL: SqlJsStatic): Uint8Array {
+/** A package with one JSON column of its `col` row changed. */
+function patchCol(
+	bytes: Uint8Array,
+	SQL: SqlJsStatic,
+	column: 'models' | 'decks' | 'dconf',
+	patch: (json: string) => string
+): Uint8Array {
 	const files: Record<string, Uint8Array> = unzipSync(bytes);
 	const db = new SQL.Database(files['collection.anki2']);
-	const [[modelsJson]] = db.exec('SELECT models FROM col')[0].values as [[string]];
-	const models = JSON.parse(modelsJson);
-	for (const m of Object.values(models) as { mod: number; css: string }[]) {
-		m.mod += 1;
-		m.css += TEMPLATE_MARKER;
-	}
-	db.run('UPDATE col SET models = ?', [JSON.stringify(models)]);
+	const [[json]] = db.exec(`SELECT ${column} FROM col`)[0].values as [[string]];
+	db.run(`UPDATE col SET ${column} = ?`, [patch(json)]);
 	files['collection.anki2'] = db.export();
 	db.close();
 	return zipSync(files);
+}
+
+/** The v2 package as a later TEMPLATE_VERSION would write it: newer note type mod, changed CSS. */
+function withBumpedTemplate(bytes: Uint8Array, SQL: SqlJsStatic): Uint8Array {
+	return patchCol(bytes, SQL, 'models', (json) => {
+		const models = JSON.parse(json);
+		for (const m of Object.values(models) as { mod: number; css: string }[]) {
+			m.mod += 1;
+			m.css += TEMPLATE_MARKER;
+		}
+		return JSON.stringify(models);
+	});
+}
+
+/** The preset id used until December 2026, when the preset allowed 5 new cards a day. */
+const OLD_CONF_ID = 1700000000123;
+
+/** A package as the site wrote it before the preset changed to 3 new cards a day. */
+function withOldPreset(bytes: Uint8Array, SQL: SqlJsStatic): Uint8Array {
+	const oldId = (json: string) => json.replaceAll(String(MANNA_CONF_ID), String(OLD_CONF_ID));
+	const decks = patchCol(bytes, SQL, 'decks', oldId);
+	return patchCol(decks, SQL, 'dconf', (json) => {
+		const dconf = JSON.parse(oldId(json));
+		dconf[OLD_CONF_ID].new.perDay = 5;
+		return JSON.stringify(dconf);
+	});
 }
 
 const out = process.argv[2];
@@ -134,6 +160,8 @@ writeFileSync(
 	packages.templateBump,
 	withBumpedTemplate(writeApkg({ ...v2, exportedAt: T2 + 60 }, SQL), SQL)
 );
+packages.oldPreset = join(out, 'oldPreset.apkg');
+writeFileSync(packages.oldPreset, withOldPreset(writeApkg(v1, SQL), SQL));
 
 const guid = (verse: number) => `bm1:${DECK_ID}:bsb:JHN.3.${verse}:0`;
 const manifest = {
@@ -148,6 +176,8 @@ const manifest = {
 	v2Order: v2.notes.map((n) => n.guid),
 	modelId: MODEL_ID,
 	packageDeckId: ankiDeckId(DECK_ID),
+	presetId: MANNA_CONF_ID,
+	oldPresetId: OLD_CONF_ID,
 	templateMarker: TEMPLATE_MARKER,
 	revisionTag: { v1: tag(DECK_ID, 1), v2: tag(DECK_ID, 2) }
 };

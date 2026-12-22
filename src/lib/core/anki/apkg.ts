@@ -58,16 +58,18 @@ CREATE INDEX ix_notes_csum on notes (csum);
 const DEFAULT_DECK_ID = 1;
 const DEFAULT_CONF_ID = 1;
 /**
- * Id of the "manna.cards" deck options preset. It must never change: Anki matches presets by id
- * on import, creates one it has not seen and never updates it afterwards, so a new id would
- * leave every user with a second copy. It is in the millisecond-timestamp range because ids
- * below that (such as the Default preset's 1) are mapped onto the user's existing Default preset.
- * Anki only imports it when the user ticks the deck presets import option.
+ * Id of the "manna.cards" deck options preset. Keep it: Anki matches presets by id on import,
+ * creates one it has not seen and never updates it afterwards, so a user's own changes to the
+ * preset are safe, and a new id would leave every user with a second copy. (1700000000123 was the
+ * id while the preset allowed 5 new cards a day; the new id is what moves those decks to 3.) It is
+ * in the millisecond-timestamp range because ids below that (such as the Default preset's 1) are
+ * mapped onto the user's existing Default preset. Anki only imports the preset, and puts the deck
+ * on it, when the user turns on "Import any deck presets".
  */
-export const MANNA_CONF_ID = 1700000000123;
+export const MANNA_CONF_ID = 1700000000124;
 export const MANNA_CONF_NAME = 'manna.cards';
-/** New cards per day in the bonus preset. */
-export const MANNA_NEW_PER_DAY = 5;
+/** New cards a day in the manna.cards preset. Anki's own default is 20. */
+export const MANNA_NEW_PER_DAY = 3;
 
 /**
  * Numeric Anki deck id for a DeckDefinition id: a 53-bit string hash (cyrb53) folded into
