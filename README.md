@@ -15,7 +15,7 @@ Decks are built in your browser. There is no account, and decks are saved only i
 
 ## Using it
 
-1. Create a deck. For Bible passages, choose a translation and type them one per line: `Psalm 23`, `John 3:16-18`, `John 14:1-3, 6`. A line starting with `#` is a heading. Mistakes are reported with their line number. A catechism deck starts with every question.
+1. On the home page, choose a ready-made list of passages or a catechism, or "New deck" to make your own. The deck page has the deck's name, translation and list. Type passages one per line: `Psalm 23`, `John 3:16-18`, `John 14:1-3, 6`. A line starting with `#` is a heading. Mistakes are reported with their line number. A catechism deck starts with every question.
 2. Check the cards in the preview. "Adjust breaks" on a verse or catechism answer lets you choose where it is split.
 3. "Export for Anki" downloads the deck. Open the file with Anki and turn on "Import any deck presets" in the import options, which sets the deck to 3 new cards a day (Anki's own default is 20). The other options are right as they are.
 

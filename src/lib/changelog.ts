@@ -1,6 +1,10 @@
 export const changelog: { date: string; note: string }[] = [
 	{
 		date: '2026-12-21',
+		note: 'The home page now lists your decks, ready-made passages and catechisms. Names and translations are chosen on the deck page.'
+	},
+	{
+		date: '2026-12-21',
 		note: 'The Baptist Catechism is no longer offered. Cards already in Anki stay there.'
 	},
 	{
