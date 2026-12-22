@@ -39,14 +39,21 @@
 			a: "Only in the browser that made them. There is no account. Clearing this site's data deletes them."
 		},
 		{
+			q: 'What does the site record about my visit?',
+			a: 'We count visits with Umami, which sets no cookies. It runs in its default, privacy-first setup on servers run by Fidelis Technology, the site owner’s company. It records the page, the site that referred you, your browser, device, screen size and language, your approximate location, and actions such as making, exporting or sharing a deck, with the translation or catechism and the number of passages. Your passages, deck names and share links are not sent. Umami does not store your IP address, but the analytics server’s access logs keep it for up to about 90 days. The privacy policy is linked at the bottom of every page.'
+		},
+		{
 			q: 'How do I move or share a deck?',
 			a: 'Choose Share. The link, or the deck file, holds the deck. Whoever opens it gets their own copy, and a newer link updates it.'
 		}
 	];
 </script>
 
-<!-- TODO(owner): write description -->
-<Meta title="About · manna.cards" path="/about" description="" />
+<Meta
+	title="About · manna.cards"
+	path="/about"
+	description="How manna.cards works: what is on a card, how to import and update a deck in Anki, and where the Bible translations and catechisms come from."
+/>
 
 <main class="mx-auto max-w-[1180px] space-y-10 px-4 py-10 leading-relaxed">
 	<section>
@@ -86,6 +93,12 @@
 				</Accordion.Item>
 			{/each}
 		</Accordion.Root>
+		<p class="mt-4">
+			Questions or feedback? Email
+			<a class={link} href="mailto:allan@fidelistech.ca?subject=manna.cards%20feedback"
+				>allan@fidelistech.ca</a
+			>
+		</p>
 	</section>
 
 	<section id="texts" aria-labelledby="texts-heading" class="space-y-6">

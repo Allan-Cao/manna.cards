@@ -131,6 +131,10 @@ test('every page has the footer', async ({ page }) => {
 			'href',
 			'/about#texts'
 		);
+		await expect(footer.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute(
+			'href',
+			'https://fidelistech.ca/privacy-policy/'
+		);
 	}
 });
 
@@ -150,4 +154,46 @@ test('an LSV deck carries the CC BY-SA credit in its description', async ({ page
 	expect(collection).toContain('copyright © 2020 Covenant Press');
 	expect(collection).toContain('https://creativecommons.org/licenses/by-sa/4.0/');
 	expect(collection).toContain('John 3:16 · <a href="https://lsvbible.com">LSV</a>');
+});
+
+test('analytics gets no deck id or deck name', async ({ page }) => {
+	await page.goto('/about');
+	const sent = await page.evaluate(() =>
+		(
+			window as unknown as { mannaBeforeSend(type: string, payload: object): object }
+		).mannaBeforeSend('event', { url: '/deck/abc123', title: 'My deck · manna.cards' })
+	);
+	expect(sent).toEqual({ url: '/deck/[id]' });
+});
+
+test('exporting a deck is counted once', async ({ page }) => {
+	// Stands in for the Umami script, which leaves an existing window.umami in place.
+	await page.route('https://analytics.fidelistech.ca/**', (route) => route.abort());
+	await page.addInitScript(() => {
+		const events: unknown[] = [];
+		Object.assign(window, { events, umami: { track: (...args: unknown[]) => events.push(args) } });
+	});
+	await page.goto('/');
+	await page.getByLabel('Name').fill('Smoke deck');
+	await page.getByRole('button', { name: 'Create deck' }).click();
+	await page.getByLabel('Passages').fill('John 3:16');
+	await expect(page.getByText('1 passage · 1 verse · 1 card')).toBeVisible();
+	await exportDeck(page);
+	await expect
+		.poll(() => page.evaluate(() => (window as unknown as { events: unknown[] }).events))
+		.toEqual([
+			['new-deck', { source: 'bsb' }],
+			['export-apkg', { source: 'bsb', passages: 1 }]
+		]);
+});
+
+test('the about page says what is recorded and where to write', async ({ page }) => {
+	await page.goto('/about');
+	await expect(
+		page.getByRole('button', { name: 'What does the site record about my visit?' })
+	).toBeVisible();
+	await expect(page.getByRole('link', { name: 'allan@fidelistech.ca' })).toHaveAttribute(
+		'href',
+		'mailto:allan@fidelistech.ca?subject=manna.cards%20feedback'
+	);
 });

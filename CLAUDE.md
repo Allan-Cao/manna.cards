@@ -19,7 +19,12 @@ adapter-static builds into `build/` with the app shell as `404.html`. Client-onl
 
 Hosting is Cloudflare Workers static assets. `static/_headers` caches the hashed files under `/_app/immutable/`. `npm run deploy` ships prod (`wrangler.production.toml`: the `manna-cards` Worker on manna.cards, static files only, no Worker script). `wrangler.toml` is the `bible-memorization` Worker (assets plus the ESV proxy in `worker/`): `npm run deploy:beta` ships the open beta (production build, no ESV) to bible-memorization.allancao.workers.dev; `npm run deploy:esv` uploads an ESV-enabled version to the `esv-` preview URL without deploying it.
 
-ESV is preview-only until Crossway confirms the open questions in `docs/esv-crossway-questions.md`. Never deploy ESV to prod or the beta, never expose the API key to the client, and never commit ESV text (tests use synthetic text).
+ESV is preview-only until Crossway confirms by email that it is allowed. Never deploy ESV to prod or the beta, never expose the API key to the client, and never commit ESV text (tests use synthetic text).
+
+Crossway's API terms say the ESV text may not be used, accessed or processed by any AI system. So Claude and its subagents must never fetch, read, print or screenshot real ESV text: no calls to api.esv.org or the `/api/esv/passage` proxy, and no opening pages or decks that show ESV text. Use synthetic text and mocks; the owner checks real ESV output by hand.
+
+- `npm run dev` turns ESV on by default, so Claude runs it as `MANNA_ESV=0 npm run dev`. That hides ESV in the UI but the dev proxy still answers, so never request it.
+- `scripts/build-esv-versification.ts` calls the ESV API. The owner runs it, not Claude.
 
 ## Conventions
 
@@ -32,4 +37,4 @@ ESV is preview-only until Crossway confirms the open questions in `docs/esv-cros
 
 ## Working with Claude
 
-- Use subagents liberally: hand investigation and implementation to Sonnet or Haiku subagents, and keep the main session for coordination and decisions, to preserve its context.
+- Do the work in subagents to keep the main session's context clear, using Opus 5.6 or Sonnet 5.6 at medium effort. The main session coordinates and decides.

@@ -36,8 +36,11 @@
 	};
 </script>
 
-<!-- TODO(owner): write description -->
-<Meta title="Changelog · manna.cards" path="/changelog" description="" />
+<Meta
+	title="Changelog · manna.cards"
+	path="/changelog"
+	description="What is new on manna.cards, and what is planned."
+/>
 
 {#snippet days(list: { date: string; notes: string[] }[])}
 	{#each list as day (day.date)}
