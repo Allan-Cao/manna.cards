@@ -5,7 +5,12 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { CATECHISMS, defaultQuestionList, type CatechismId } from '#lib/core/catechisms.ts';
+	import {
+		CATECHISMS,
+		defaultQuestionList,
+		withArticle,
+		type CatechismId
+	} from '#lib/core/catechisms.ts';
 	import {
 		encodeShare,
 		newDeck,
@@ -186,7 +191,7 @@
 							>
 								<span class="block font-medium break-words">{deck.name}</span>
 								<span class="block text-sm {muted}"
-									>The {deck.catechism} is no longer available.</span
+									>{withArticle(deck.catechism, true)} is no longer available.</span
 								>
 							</a>
 							{@render menu(deck)}

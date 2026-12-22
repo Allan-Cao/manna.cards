@@ -194,30 +194,43 @@ const retiredDeck = {
 	revision: 2
 };
 
-test('a saved deck for a retired catechism is listed, explained and can be deleted', async ({
-	page
-}) => {
-	await page.goto('/');
-	await page.evaluate(
-		(def) => localStorage.setItem(`bm.deck.${def.id}`, JSON.stringify(def)),
-		retiredDeck
-	);
-	await page.reload();
-	await expect(page.getByRole('link', { name: /^Heidelberg/ })).toBeVisible();
-	await expect(page.getByText(/Heidelberg Catechism is no longer available/)).toBeVisible();
+const retiredBaptistDeck = { ...retiredDeck, id: 'oldbc123', name: 'Baptist', catechism: 'bc' };
 
-	await page.goto(`/deck/${retiredDeck.id}`);
-	await expect(page.getByRole('alert')).toContainText('Heidelberg Catechism');
-	await expect(page.getByRole('alert')).toContainText('no longer available');
+for (const [deck, unavailable] of [
+	[retiredDeck, 'The Heidelberg Catechism is no longer available'],
+	[retiredBaptistDeck, 'The Baptist Catechism is no longer available']
+] as const) {
+	test(`a saved ${deck.catechism} deck is listed, explained and can be deleted`, async ({
+		page
+	}) => {
+		await page.goto('/');
+		await page.evaluate(
+			(def) => localStorage.setItem(`bm.deck.${def.id}`, JSON.stringify(def)),
+			deck
+		);
+		await page.reload();
+		await expect(page.getByRole('link', { name: new RegExp(`^${deck.name}`) })).toBeVisible();
+		await expect(page.getByText(unavailable)).toBeVisible();
 
-	await page.goto('/');
-	await page.getByRole('button', { name: 'Options for Heidelberg' }).click();
-	await page.getByRole('menuitem', { name: 'Delete' }).click();
-	await page.getByRole('button', { name: 'Delete', exact: true }).click();
-	await expect(page.getByText(/no longer available/)).toHaveCount(0);
-	expect(await page.evaluate((id) => localStorage.getItem(`bm.deck.${id}`), retiredDeck.id)).toBe(
-		null
+		await page.goto(`/deck/${deck.id}`);
+		await expect(page.getByRole('alert')).toContainText(unavailable);
+
+		await page.goto('/');
+		await page.getByRole('button', { name: `Options for ${deck.name}` }).click();
+		await page.getByRole('menuitem', { name: 'Delete' }).click();
+		await page.getByRole('button', { name: 'Delete', exact: true }).click();
+		await expect(page.getByText(/no longer available/)).toHaveCount(0);
+		expect(await page.evaluate((id) => localStorage.getItem(`bm.deck.${id}`), deck.id)).toBe(null);
+	});
+}
+
+test('a share link for The Baptist Catechism names it', async ({ page }) => {
+	const link = deflateRawSync(JSON.stringify(retiredBaptistDeck)).toString('base64url');
+	await page.goto(`/open#${link}`);
+	await expect(page.getByRole('alert')).toContainText(
+		'This deck uses The Baptist Catechism, which manna.cards no longer offers.'
 	);
+	await expect(page.getByText('Its cards stay in Anki.')).toBeVisible();
 });
 
 test('a share link for a retired catechism names it', async ({ page }) => {

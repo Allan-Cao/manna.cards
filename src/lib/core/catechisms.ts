@@ -1,6 +1,6 @@
 /** The bundled catechisms, in the order the picker lists them, and the shape of their text files. */
 
-export type CatechismId = 'wsc' | 'bc' | 'bcc' | 'hsc';
+export type CatechismId = 'wsc' | 'bcc' | 'hsc';
 
 export interface Catechism {
 	id: CatechismId;
@@ -13,7 +13,7 @@ export interface Catechism {
 	/**
 	 * The credit its publisher asks for, or the translation and printing it was taken from, starting
 	 * with `name`. Shown on cards in place of the name, as the deck description and on the about
-	 * page. Absent for the public-domain texts from Creeds.json.
+	 * page. Absent for the public-domain text from Creeds.json.
 	 */
 	credit?: string;
 	/** The catechism's own parts, by first question, in order. A new deck lists them as headings. */
@@ -22,7 +22,6 @@ export interface Catechism {
 
 export const CATECHISMS: Record<CatechismId, Catechism> = {
 	wsc: { id: 'wsc', short: 'WSC', name: 'Westminster Shorter Catechism', count: 107 },
-	bc: { id: 'bc', short: 'BC', name: 'The Baptist Catechism', count: 114 },
 	bcc: {
 		id: 'bcc',
 		short: 'BCC',
@@ -69,6 +68,7 @@ export function defaultQuestionList(id: CatechismId): string {
 
 /** Catechisms the app no longer offers, by id, with their names. Saved decks and links may still use them. */
 export const RETIRED_CATECHISMS: Readonly<Record<string, string>> = {
+	bc: 'The Baptist Catechism',
 	hc: 'Heidelberg Catechism',
 	wlc: 'Westminster Larger Catechism'
 };
@@ -78,6 +78,12 @@ export function retiredCatechism(value: unknown): string | null {
 	return typeof value === 'string' && Object.hasOwn(RETIRED_CATECHISMS, value)
 		? RETIRED_CATECHISMS[value]
 		: null;
+}
+
+/** A catechism's name with "the" before it, unless the name starts with its own. */
+export function withArticle(name: string, startsSentence = false): string {
+	if (name.startsWith('The ')) return name;
+	return `${startsSentence ? 'The' : 'the'} ${name}`;
 }
 
 export function isCatechismId(value: unknown): value is CatechismId {

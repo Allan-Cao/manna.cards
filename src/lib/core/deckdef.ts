@@ -5,7 +5,7 @@
  * every field. A share link is the definition as JSON, deflated, as unpadded base64url.
  */
 
-import { isCatechismId, retiredCatechism, type CatechismId } from './catechisms.ts';
+import { isCatechismId, retiredCatechism, withArticle, type CatechismId } from './catechisms.ts';
 import type { Break, DeckDefinition, TranslationId } from './model.ts';
 import { TRANSLATIONS } from './translations.ts';
 
@@ -47,7 +47,7 @@ export class RetiredCatechismError extends Error {
 		/** The catechism's name, e.g. "Heidelberg Catechism". */
 		readonly catechism: string
 	) {
-		super(`This deck uses the ${catechism}, which manna.cards no longer offers.`);
+		super(`This deck uses ${withArticle(catechism)}, which manna.cards no longer offers.`);
 		this.name = 'RetiredCatechismError';
 	}
 }
