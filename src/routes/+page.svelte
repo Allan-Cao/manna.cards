@@ -4,19 +4,8 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import {
-		CATECHISMS,
-		defaultQuestionList,
-		withArticle,
-		type CatechismId
-	} from '#lib/core/catechisms.ts';
-	import {
-		encodeShare,
-		freeDeckName,
-		newDeck,
-		parseDeckDefinition,
-		RetiredCatechismError
-	} from '#lib/core/deckdef.ts';
+	import { CATECHISMS, defaultQuestionList, type CatechismId } from '#lib/core/catechisms.ts';
+	import { encodeShare, freeDeckName, newDeck, parseDeckDefinition } from '#lib/core/deckdef.ts';
 	import type { DeckDefinition } from '#lib/core/model.ts';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import { downloadDeckFile } from '#lib/ui/browser.ts';
@@ -24,12 +13,10 @@
 	import {
 		deleteDeck,
 		listDecks,
-		listRetiredDecks,
 		loadExport,
 		loadTranslation,
 		savedDeckNames,
-		saveDeck,
-		type RetiredDeck
+		saveDeck
 	} from '#lib/ui/storage.ts';
 	import { button, focus, link, muted, primary } from '#lib/ui/styles.ts';
 	import { count, describeDeck, message } from '#lib/ui/text.ts';
@@ -38,20 +25,17 @@
 	import romansRoad from '../../presets/romans-road.txt?raw';
 
 	let decks = $state<DeckDefinition[]>([]);
-	/** Decks for a catechism that is no longer offered: listed so they can be deleted. */
-	let retired = $state<RetiredDeck[]>([]);
 	/** The page is prerendered: until it is running here, its buttons would do nothing or reload. */
 	let ready = $state(false);
 	onMount(() => {
 		decks = listDecks();
-		retired = listRetiredDecks();
 		ready = true;
 	});
 
-	let deleting = $state<{ id: string; name: string } | null>(null);
+	let deleting = $state<DeckDefinition | null>(null);
 	let sharing = $state<DeckDefinition | null>(null);
 	/** Until the page runs here it cannot know, so the prerendered page greets a first visit. */
-	const hasDecks = $derived(decks.length > 0 || retired.length > 0);
+	const hasDecks = $derived(decks.length > 0);
 	const menuItem = `flex min-h-11 cursor-default items-center rounded px-3 text-sm data-highlighted:text-accent data-highlighted:underline dark:data-highlighted:text-accent-dark ${focus}`;
 	const rowList =
 		'divide-y divide-line rounded-lg border border-line dark:divide-line-dark dark:border-line-dark';
@@ -102,8 +86,7 @@
 			const def = parseDeckDefinition(JSON.parse(await file.text()));
 			goto(resolve(`/open#${encodeShare(def)}`));
 		} catch (e) {
-			const problem = e instanceof RetiredCatechismError ? '' : ' is not a deck file';
-			fileError = `${file.name}${problem}: ${message(e)}`;
+			fileError = `${file.name} is not a deck file: ${message(e)}`;
 		}
 	}
 </script>
@@ -114,11 +97,11 @@
 	description="Make free Anki flash cards for memorizing Scripture and catechisms. Start from a ready-made deck or type your own list of Bible passages."
 />
 
-{#snippet menu(deck: { id: string; name: string }, def?: DeckDefinition)}
+{#snippet menu(def: DeckDefinition)}
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger
 			class="flex size-11 shrink-0 items-center justify-center rounded-md hover:text-accent dark:hover:text-accent-dark {focus}"
-			aria-label="Options for {deck.name}"
+			aria-label="Options for {def.name}"
 		>
 			<span aria-hidden="true">⋯</span>
 		</DropdownMenu.Trigger>
@@ -128,16 +111,14 @@
 				sideOffset={4}
 				class="z-50 min-w-48 rounded-md border border-line bg-paper p-1 dark:border-line-dark dark:bg-paper-dark"
 			>
-				{#if def}
-					<DropdownMenu.Item class={menuItem} onSelect={() => (sharing = def)}>
-						Share link
-					</DropdownMenu.Item>
-					<DropdownMenu.Item class={menuItem} onSelect={() => downloadDeckFile(def)}>
-						Download deck file
-					</DropdownMenu.Item>
-					<DropdownMenu.Separator class="my-1 h-px bg-line dark:bg-line-dark" />
-				{/if}
-				<DropdownMenu.Item class={menuItem} onSelect={() => (deleting = deck)}>
+				<DropdownMenu.Item class={menuItem} onSelect={() => (sharing = def)}>
+					Share link
+				</DropdownMenu.Item>
+				<DropdownMenu.Item class={menuItem} onSelect={() => downloadDeckFile(def)}>
+					Download deck file
+				</DropdownMenu.Item>
+				<DropdownMenu.Separator class="my-1 h-px bg-line dark:bg-line-dark" />
+				<DropdownMenu.Item class={menuItem} onSelect={() => (deleting = def)}>
 					Delete
 				</DropdownMenu.Item>
 			</DropdownMenu.Content>
@@ -227,18 +208,7 @@
 								>{[...describeDeck(def), exported(def)].join(' · ')}</span
 							>
 						</a>
-						{@render menu(def, def)}
-					</li>
-				{/each}
-				{#each retired as deck (deck.id)}
-					<li class="flex items-center gap-2 pr-1">
-						<a href={resolve('/deck/[id]', { id: deck.id })} class="{rowContent} min-w-0 flex-1">
-							<span class={rowName}>{deck.name}</span>
-							<span class="text-sm {muted}">
-								{withArticle(deck.catechism, true)} is no longer available.
-							</span>
-						</a>
-						{@render menu(deck)}
+						{@render menu(def)}
 					</li>
 				{/each}
 			</ul>
@@ -272,7 +242,6 @@
 	onconfirm={() => {
 		if (deleting) deleteDeck(deleting.id);
 		decks = listDecks();
-		retired = listRetiredDecks();
 	}}
 />
 {#if sharing}

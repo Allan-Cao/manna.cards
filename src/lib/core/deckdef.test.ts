@@ -7,8 +7,7 @@ import {
 	freeDeckName,
 	MAX_SHARE_BYTES,
 	newDeck,
-	parseDeckDefinition,
-	RetiredCatechismError
+	parseDeckDefinition
 } from './deckdef.ts';
 import type { DeckDefinition } from './model.ts';
 
@@ -140,31 +139,6 @@ describe('parseDeckDefinition', () => {
 		expect(() => parseDeckDefinition(value)).toThrow(message);
 	});
 
-	it.each([
-		['bc', 'The Baptist Catechism'],
-		['hc', 'Heidelberg Catechism'],
-		['wlc', 'Westminster Larger Catechism']
-	])('names the retired catechism %s and keeps the deck id and name', (id, catechism) => {
-		let error: unknown;
-		try {
-			parseDeckDefinition({ ...valid, name: ' A::B ', catechism: id, breaks: {} });
-		} catch (e) {
-			error = e;
-		}
-		expect(error).toBeInstanceOf(RetiredCatechismError);
-		const retired = error as RetiredCatechismError;
-		expect(retired.catechism).toBe(catechism);
-		expect(retired.deck).toEqual({ id: valid.id, name: 'A:B' });
-		expect(retired.message).toContain(catechism);
-		expect(retired.message).toMatch(/no longer/);
-	});
-
-	it('reports other mistakes before a retired catechism', () => {
-		expect(() => parseDeckDefinition({ ...valid, catechism: 'hc', revision: -1 })).toThrow(
-			/revision/
-		);
-	});
-
 	it('drops unknown properties inside breaks', () => {
 		const parsed = parseDeckDefinition({
 			...valid,
@@ -210,10 +184,7 @@ describe('share links', () => {
 	});
 
 	it('checks the content like any other definition', () => {
-		const share = (value: object) => () => decodeShare(encodeShare(value as DeckDefinition));
-		expect(share({ ...valid, v: 2 })).toThrow(/version/);
-		expect(share({ ...valid, catechism: 'bc' })).toThrow(
-			'This deck uses The Baptist Catechism, which manna.cards no longer offers.'
-		);
+		const other = { ...valid, v: 2 } as unknown as DeckDefinition;
+		expect(() => decodeShare(encodeShare(other))).toThrow(/version/);
 	});
 });

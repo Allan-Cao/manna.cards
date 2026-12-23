@@ -1,5 +1,6 @@
 /** The bundled catechisms, in the order the home page lists them, and the shape of their text files. */
 
+/** Never reuse `bc`, `hc` or `wlc`: cards with those ids are in people's Anki. */
 export type CatechismId = 'wsc' | 'bcc' | 'hsc';
 
 export interface Catechism {
@@ -64,26 +65,6 @@ export function defaultQuestionList(id: CatechismId): string {
 			return `# ${heading}\n${first === last ? first : `${first}-${last}`}`;
 		})
 		.join('\n');
-}
-
-/** Catechisms the app no longer offers, by id, with their names. Saved decks and links may still use them. */
-export const RETIRED_CATECHISMS: Readonly<Record<string, string>> = {
-	bc: 'The Baptist Catechism',
-	hc: 'Heidelberg Catechism',
-	wlc: 'Westminster Larger Catechism'
-};
-
-/** The name of a retired catechism, or null when `value` is not one. */
-export function retiredCatechism(value: unknown): string | null {
-	return typeof value === 'string' && Object.hasOwn(RETIRED_CATECHISMS, value)
-		? RETIRED_CATECHISMS[value]
-		: null;
-}
-
-/** A catechism's name with "the" before it, unless the name starts with its own. */
-export function withArticle(name: string, startsSentence = false): string {
-	if (name.startsWith('The ')) return name;
-	return `${startsSentence ? 'The' : 'the'} ${name}`;
 }
 
 export function isCatechismId(value: unknown): value is CatechismId {

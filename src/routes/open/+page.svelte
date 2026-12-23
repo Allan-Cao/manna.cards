@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { decodeShare, RetiredCatechismError } from '#lib/core/deckdef.ts';
+	import { decodeShare } from '#lib/core/deckdef.ts';
 	import type { DeckDefinition } from '#lib/core/model.ts';
 	import { loadDeck, saveDeck } from '#lib/ui/storage.ts';
 	import { button, link, muted, primary } from '#lib/ui/styles.ts';
@@ -12,15 +12,12 @@
 	let incoming = $state<DeckDefinition | null>(null);
 	let mine = $state<DeckDefinition | null>(null);
 	let error = $state('');
-	/** Set when the link is for a catechism the app no longer offers: a new link would not help. */
-	let retired = $state(false);
 
 	onMount(() => {
 		try {
 			incoming = decodeShare(location.hash.slice(1));
 			mine = loadDeck(incoming.id);
 		} catch (e) {
-			retired = e instanceof RetiredCatechismError;
 			error = message(e);
 		}
 	});
@@ -44,13 +41,7 @@
 	<h1 class="font-heading text-2xl font-bold tracking-tight">Open a shared deck</h1>
 	{#if error}
 		<p role="alert" class="mt-4 text-red-700 dark:text-red-400">{error}</p>
-		<p class="mt-3 {muted}">
-			{#if retired}
-				Its cards stay in Anki.
-			{:else}
-				Copy the whole link again, or ask for a new link.
-			{/if}
-		</p>
+		<p class="mt-3 {muted}">Copy the whole link again, or ask for a new link.</p>
 		<p class="mt-3"><a class={link} href={resolve('/')}>Go to your decks</a></p>
 	{:else if incoming && mine}
 		<dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">

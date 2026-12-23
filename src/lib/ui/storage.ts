@@ -2,7 +2,7 @@
  * Decks, export snapshots and the last translation chosen, in localStorage. When storage is blocked
  * or full, an in-memory copy keeps the app working for the visit.
  */
-import { parseDeckDefinition, RetiredCatechismError } from '#lib/core/deckdef.ts';
+import { parseDeckDefinition } from '#lib/core/deckdef.ts';
 import type { DeckDefinition, TranslationId } from '#lib/core/model.ts';
 import { isTranslationId } from '#lib/core/translations.ts';
 
@@ -53,21 +53,6 @@ function remove(key: string): void {
 	}
 }
 
-/** Every stored deck that `load` can read, by name. */
-function listBy<T extends { name: string }>(load: (id: string) => T | null): T[] {
-	const keys = new Set(memory.keys());
-	try {
-		for (const key of Object.keys(localStorage)) keys.add(key);
-	} catch {
-		// memory only
-	}
-	return [...keys]
-		.filter((key) => key.startsWith(DECK))
-		.map((key) => load(key.slice(DECK.length)))
-		.filter((deck) => deck !== null)
-		.sort((a, b) => a.name.localeCompare(b.name));
-}
-
 export function loadDeck(id: string): DeckDefinition | null {
 	try {
 		return parseDeckDefinition(read(DECK + id));
@@ -76,34 +61,23 @@ export function loadDeck(id: string): DeckDefinition | null {
 	}
 }
 
+/** Every stored deck that can be read, by name. */
 export function listDecks(): DeckDefinition[] {
-	return listBy(loadDeck);
-}
-
-/** A saved deck for a catechism the app no longer offers: it can only be deleted. */
-export interface RetiredDeck {
-	id: string;
-	name: string;
-	/** The catechism's name, e.g. "Heidelberg Catechism". */
-	catechism: string;
-}
-
-export function loadRetiredDeck(id: string): RetiredDeck | null {
+	const keys = new Set(memory.keys());
 	try {
-		parseDeckDefinition(read(DECK + id));
-	} catch (e) {
-		if (e instanceof RetiredCatechismError) return { ...e.deck, catechism: e.catechism };
+		for (const key of Object.keys(localStorage)) keys.add(key);
+	} catch {
+		// memory only
 	}
-	return null;
+	return [...keys]
+		.filter((key) => key.startsWith(DECK))
+		.map((key) => loadDeck(key.slice(DECK.length)))
+		.filter((deck) => deck !== null)
+		.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function listRetiredDecks(): RetiredDeck[] {
-	return listBy(loadRetiredDeck);
-}
-
-/** The names of all saved decks, the retired ones included. */
 export function savedDeckNames(): string[] {
-	return [...listDecks(), ...listRetiredDecks()].map((deck) => deck.name);
+	return listDecks().map((deck) => deck.name);
 }
 
 let persistAsked = false;

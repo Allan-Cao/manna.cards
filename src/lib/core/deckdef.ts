@@ -6,7 +6,7 @@
  */
 
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
-import { isCatechismId, retiredCatechism, withArticle, type CatechismId } from './catechisms.ts';
+import { isCatechismId, type CatechismId } from './catechisms.ts';
 import type { Break, DeckDefinition, TranslationId } from './model.ts';
 import { isTranslationId } from './translations.ts';
 
@@ -58,18 +58,6 @@ function ankiNameKey(name: string): string {
 	return cleanDeckName(name).normalize('NFC').toUpperCase().toLowerCase();
 }
 
-/** Thrown for a deck that is otherwise valid but asks for a catechism the app no longer offers. */
-export class RetiredCatechismError extends Error {
-	constructor(
-		readonly deck: { id: string; name: string },
-		/** The catechism's name, e.g. "Heidelberg Catechism". */
-		readonly catechism: string
-	) {
-		super(`This deck uses ${withArticle(catechism)}, which manna.cards no longer offers.`);
-		this.name = 'RetiredCatechismError';
-	}
-}
-
 export function parseDeckDefinition(value: unknown): DeckDefinition {
 	const o = asObject(value, 'deck');
 	if (o.v !== 1) throw new Error(`Unsupported deck version: ${JSON.stringify(o.v)}`);
@@ -79,8 +67,7 @@ export function parseDeckDefinition(value: unknown): DeckDefinition {
 	if (!isTranslationId(o.translation)) {
 		throw new Error(`Unknown translation: ${JSON.stringify(o.translation)}`);
 	}
-	const retired = retiredCatechism(o.catechism);
-	if (o.catechism !== undefined && !retired && !isCatechismId(o.catechism)) {
+	if (o.catechism !== undefined && !isCatechismId(o.catechism)) {
 		throw new Error(`Unknown catechism: ${JSON.stringify(o.catechism)}`);
 	}
 	if (typeof o.name !== 'string') throw new Error('Deck name must be text');
@@ -101,14 +88,13 @@ export function parseDeckDefinition(value: unknown): DeckDefinition {
 			return { after: b.after, word: b.word };
 		});
 	}
-	if (retired) throw new RetiredCatechismError({ id: o.id, name: cleanDeckName(o.name) }, retired);
 
 	return {
 		v: 1,
 		id: o.id,
 		name: cleanDeckName(o.name),
 		translation: o.translation,
-		...(o.catechism !== undefined && { catechism: o.catechism as CatechismId }),
+		...(o.catechism !== undefined && { catechism: o.catechism }),
 		list: o.list,
 		breaks,
 		revision: o.revision

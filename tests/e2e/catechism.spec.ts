@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { deflateRawSync } from 'node:zlib';
-import { deleteDeck, exportDeck, newDeck, recordEvents, startDeck, storedNames } from './decks.ts';
+import { exportDeck, recordEvents, startDeck } from './decks.ts';
 
 test('make a catechism deck, move a break in a long answer and export it', async ({ page }) => {
 	const events = await recordEvents(page);
@@ -32,40 +31,4 @@ test('make a catechism deck, move a break in a long answer and export it', async
 
 	await page.goto('/');
 	await expect(page.getByText(/WSC · 2 questions · exported/)).toBeVisible();
-});
-
-test('a deck for a retired catechism is explained and can be deleted', async ({ page }) => {
-	const deck = {
-		v: 1,
-		id: 'oldhc123',
-		name: 'memory verses',
-		translation: 'bsb',
-		catechism: 'hc',
-		list: '1-3',
-		breaks: {},
-		revision: 2
-	};
-	await page.goto(`/open#${deflateRawSync(JSON.stringify(deck)).toString('base64url')}`);
-	await expect(page.getByRole('alert')).toContainText(
-		'This deck uses the Heidelberg Catechism, which manna.cards no longer offers.'
-	);
-	await expect(page.getByText('Its cards stay in Anki.')).toBeVisible();
-
-	await page.evaluate(
-		(def) => localStorage.setItem(`bm.deck.${def.id}`, JSON.stringify(def)),
-		deck
-	);
-	const unavailable = page.getByText('The Heidelberg Catechism is no longer available');
-	await page.goto(`/deck/${deck.id}`);
-	await expect(unavailable).toBeVisible();
-
-	// Its name still counts as taken, whatever its case.
-	await newDeck(page);
-	await expect(page.getByLabel('Name')).toHaveValue('Memory verses 2');
-
-	await page.goto('/');
-	await expect(unavailable).toBeVisible();
-	await deleteDeck(page, deck.name);
-	await expect(unavailable).toHaveCount(0);
-	expect(await storedNames(page)).toEqual([]);
 });
