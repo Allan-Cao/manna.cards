@@ -1,170 +1,56 @@
 /**
- * Writes the packages used by scripts/anki-import-check.py into a directory, plus a manifest.json
- * describing them. Dev-only.
- *
- *   npx tsx scripts/make-test-apkg.ts <out-dir>
+ * Writes packages for scripts/anki-import-check.py the way the app does, and a manifest.json of
+ * what is in them:  npx tsx scripts/make-test-apkg.ts <out-dir>
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { unzipSync, zipSync } from 'fflate';
-import initSqlJs, { type SqlJsStatic } from 'sql.js';
-import { MANNA_CONF_ID, writeApkg } from '../src/lib/core/anki/apkg.ts';
-import { MODEL_ID } from '../src/lib/core/anki/notetype.ts';
-import type { DeckBuild, NoteSpec } from '../src/lib/core/model.ts';
-
-const DECK_ID = 'k3f9x2ab';
-const T1 = 1_800_000_000;
-const T2 = T1 + 86_400;
-
-const tag = (deckId: string, revision: number) => `bm::${deckId}::r${revision}`;
-
-const VERSES: Record<number, string> = {
-	16: 'For God so loved the world that He gave His one and only Son,',
-	17: 'For God did not send His Son into the world to condemn the world,',
-	18: 'Whoever believes in Him is not condemned,',
-	19: 'And this is the verdict: The Light has come into the world,',
-	20: 'Everyone who does evil hates the Light,',
-	21: 'But whoever practices the truth comes into the Light,'
-};
-
-function hintOf(text: string): string {
-	return text
-		.split(/\s+/)
-		.map((w) => w.replace(/^(\W*)(\w).*?(\W*)$/, '$1$2$3'))
-		.join(' ');
-}
-
-function spec(verse: number, answer?: string): NoteSpec {
-	const text = answer ?? VERSES[verse];
-	return {
-		guid: `bm1:${DECK_ID}:bsb:JHN.3.${verse}:0`,
-		fields: {
-			Reference: `John 3:${verse}`,
-			Context:
-				verse === 16
-					? ''
-					: `<div class="line"><span class="vn">${verse - 1}</span>${VERSES[verse - 1]}</div>`,
-			Answer: `<div class="line"><span class="vn">${verse}</span>${text}</div>`,
-			Hint: hintOf(text),
-			Info: 'Berean Standard Bible'
-		}
-	};
-}
-
-const CHANGED_ANSWER = 'For God so loved the world, that He gave His only begotten Son (changed).';
-
-const v1: DeckBuild = {
-	tag: tag(DECK_ID, 1),
-	deckName: 'Import Check',
-	exportedAt: T1,
-	notes: [16, 17, 18, 19, 20].map((v) => spec(v))
-};
-
-// v2: 16 changed, 19 removed, 21 added in the middle (between 17 and 18, so 18 moves from
-// position 2 to 3), every tag moves to r2.
-const v2: DeckBuild = {
-	tag: tag(DECK_ID, 2),
-	deckName: 'Import Check',
-	exportedAt: T2,
-	notes: [spec(16, CHANGED_ANSWER), spec(17), spec(21), spec(18), spec(20)]
-};
-
-const v2Renamed: DeckBuild = { ...v2, deckName: 'Import Check Renamed' };
-
-// Two unrelated decks with the same numeric deck id, as every package has, and the same note ids.
-const collide = (name: 'A' | 'B', verse: number): DeckBuild => ({
-	tag: tag(`collide${name}`, 1),
-	deckName: `Collide ${name}`,
-	exportedAt: T1,
-	notes: [{ ...spec(verse), guid: `bm1:collide${name}:bsb:JHN.3.${verse}:0` }]
-});
-
-export const TEMPLATE_MARKER = '/* template bump check */';
-
-/** A package with one JSON column of its `col` row changed. */
-function patchCol(
-	bytes: Uint8Array,
-	SQL: SqlJsStatic,
-	column: 'models' | 'decks' | 'dconf',
-	patch: (json: string) => string
-): Uint8Array {
-	const files: Record<string, Uint8Array> = unzipSync(bytes);
-	const db = new SQL.Database(files['collection.anki2']);
-	const [[json]] = db.exec(`SELECT ${column} FROM col`)[0].values as [[string]];
-	db.run(`UPDATE col SET ${column} = ?`, [patch(json)]);
-	files['collection.anki2'] = db.export();
-	db.close();
-	return zipSync(files);
-}
-
-/** The v2 package as a later template change would write it: newer note type mod, changed CSS. */
-function withBumpedTemplate(bytes: Uint8Array, SQL: SqlJsStatic): Uint8Array {
-	return patchCol(bytes, SQL, 'models', (json) => {
-		const models = JSON.parse(json);
-		for (const m of Object.values(models) as { mod: number; css: string }[]) {
-			m.mod += 1;
-			m.css += TEMPLATE_MARKER;
-		}
-		return JSON.stringify(models);
-	});
-}
-
-/** The preset id used until December 2026, when the preset allowed 5 new cards a day. */
-const OLD_CONF_ID = 1700000000123;
-
-/** A package as the site wrote it before the preset changed to 3 new cards a day. */
-function withOldPreset(bytes: Uint8Array, SQL: SqlJsStatic): Uint8Array {
-	const oldId = (json: string) => json.replaceAll(String(MANNA_CONF_ID), String(OLD_CONF_ID));
-	const decks = patchCol(bytes, SQL, 'decks', oldId);
-	return patchCol(decks, SQL, 'dconf', (json) => {
-		const dconf = JSON.parse(oldId(json));
-		dconf[OLD_CONF_ID].new.perDay = 5;
-		return JSON.stringify(dconf);
-	});
-}
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
+import { writeApkg } from '../src/lib/core/anki/apkg.ts';
+import { buildDeck } from '../src/lib/core/build.ts';
+import { cleanupSearch } from '../src/lib/core/diff.ts';
+import type { BookText, DeckDefinition } from '../src/lib/core/model.ts';
+import { toggleBreak, verseWords } from '../src/lib/core/units.ts';
 
 const out = process.argv[2];
-if (!out) {
-	console.error('usage: npx tsx scripts/make-test-apkg.ts <out-dir>');
-	process.exit(2);
-}
-mkdirSync(out, { recursive: true });
+const SQL = await initSqlJs();
+const manifest: Record<string, object> = {};
 
-const sqlDist = dirname(createRequire(import.meta.url).resolve('sql.js'));
-const SQL = await initSqlJs({ locateFile: (file: string) => join(sqlDist, file) });
-
-const builds = { v1, v2, v2Renamed, collideA: collide('A', 16), collideB: collide('B', 17) };
-const packages: Record<string, string> = {};
-for (const [name, b] of Object.entries(builds)) {
-	const path = join(out, `${name}.apkg`);
-	writeFileSync(path, writeApkg(b, SQL));
-	packages[name] = path;
-}
-packages.templateBump = join(out, 'templateBump.apkg');
-writeFileSync(
-	packages.templateBump,
-	withBumpedTemplate(writeApkg({ ...v2, exportedAt: T2 + 60 }, SQL), SQL)
+const john: BookText = JSON.parse(
+	readFileSync(new URL('../static/text/bsb/JHN.json', import.meta.url), 'utf8')
 );
-packages.oldPreset = join(out, 'oldPreset.apkg');
-writeFileSync(packages.oldPreset, withOldPreset(writeApkg(v1, SQL), SQL));
+const edited = structuredClone(john);
+const [line] = edited.chapters[2][15].lines;
+line.text = line.text.replace('one and only Son', 'only begotten Son');
 
-const guid = (verse: number) => `bm1:${DECK_ID}:bsb:JHN.3.${verse}:0`;
-const manifest = {
-	packages,
-	builds,
-	deckId: DECK_ID,
-	changedGuid: guid(16),
-	changedAnswer: spec(16, CHANGED_ANSWER).fields.Answer,
-	removedGuid: guid(19),
-	addedGuid: guid(21),
-	v1Order: v1.notes.map((n) => n.guid),
-	v2Order: v2.notes.map((n) => n.guid),
-	modelId: MODEL_ID,
-	presetId: MANNA_CONF_ID,
-	oldPresetId: OLD_CONF_ID,
-	templateMarker: TEMPLATE_MARKER,
-	revisionTag: { v1: tag(DECK_ID, 1), v2: tag(DECK_ID, 2) }
+async function write(name: string, def: DeckDefinition, text = john) {
+	const load = {
+		books: async () => ({ JHN: text }),
+		catechism: () => Promise.reject(new Error('not used'))
+	};
+	const exportedAt = 1_800_000_000 + def.revision * 86_400;
+	const { build, errors } = await buildDeck(def, load, exportedAt);
+	if (errors.length) throw new Error(errors[0].message);
+	writeFileSync(join(out, `${name}.apkg`), writeApkg(build, SQL));
+	manifest[name] = { ...build, search: cleanupSearch(def) };
+}
+
+const v1: DeckDefinition = {
+	v: 1,
+	id: 'k3f9x2ab',
+	name: 'Import Check',
+	translation: 'bsb',
+	list: 'John 3:16-17\nJohn 3:18\nJohn 3:19\nJohn 3:20',
+	breaks: {},
+	revision: 1
 };
-writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest, null, '\t'));
-console.log(`wrote ${Object.keys(packages).length} packages to ${out}`);
+// 16 is corrected, 19 removed, and 21 added before 18.
+const v2 = { ...v1, list: 'John 3:16-17\nJohn 3:21\nJohn 3:18\nJohn 3:20', revision: 2 };
+const split = toggleBreak([line], [], verseWords([line]).indexOf('Son,'));
+
+await write('v1', v1);
+await write('v2', v2, edited);
+await write('v2Renamed', { ...v2, name: 'Import Check Renamed' }, edited);
+await write('v3Split', { ...v2, breaks: { 'JHN.3.16': split }, revision: 3 }, edited);
+await write('otherDeck', { ...v1, id: 'zzzz9999', name: 'Other Deck' });
+
+writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest));

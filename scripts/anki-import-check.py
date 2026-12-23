@@ -1,440 +1,307 @@
-"""Proves that packages from src/lib/core/anki/apkg.ts survive Anki's real importer.
+"""Imports packages made by the app's own code (scripts/make-test-apkg.ts) into throwaway
+collections with Anki's real importer, and checks that updates keep the user's progress.
 
-Dev-only. Builds test packages with scripts/make-test-apkg.ts, imports them into throwaway
-collections with the import options a normal user gets by default, and checks that re-importing
-an updated deck updates notes in place and keeps scheduling.
-
-    npm run test:anki   (uv run --with anki==26.9.4 python scripts/anki-import-check.py)
-
-Exits non-zero if any check fails.
+    npm run test:anki
 """
 
-from __future__ import annotations
-
 import json
+import sqlite3
 import subprocess
-import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
-from anki.buildinfo import version as anki_version
 from anki.collection import Collection, ImportAnkiPackageRequest
 from anki.scheduler.v3 import CardAnswer
 
 ROOT = Path(__file__).resolve().parent.parent
-results: list[tuple[bool, str, str]] = []
-limits: list[tuple[bool, str, str]] = []
+DECK = "Import Check"
+NOTE_TYPE = "Bible Memorization"
+PRESET_ID = 1700000000124
+OLD_PRESET_ID = 1700000000123  # exports before December 2026: 5 new cards a day
+CSS_MARKER = "/* newer template */"
 
 
-def check(name: str, ok: bool, detail: object = "") -> bool:
-    results.append((bool(ok), name, str(detail)))
-    print(f"  {'PASS' if ok else 'FAIL'}  {name}" + (f"  [{detail}]" if detail != "" else ""))
-    return bool(ok)
+def equal(actual, expected, what: str) -> None:
+    assert actual == expected, f"{what}\n  expected {expected!r}\n  got      {actual!r}"
 
 
-def known(name: str, ok: bool, detail: object = "") -> None:
-    """A behaviour we would like but Anki does not provide. Reported, but does not fail the run."""
-    tag = "UNEXPECTED-PASS" if ok else "KNOWN-LIMIT"
-    results.append((True, name, str(detail)))
-    limits.append((ok, name, str(detail)))
-    print(f"  {tag}  {name}" + (f"  [{detail}]" if detail != "" else ""))
+def patch_package(source: Path, target: Path, patch) -> None:
+    """Copies a package, changing the JSON columns of its `col` row."""
+    with zipfile.ZipFile(source) as z:
+        files = {name: z.read(name) for name in z.namelist()}
+    db = sqlite3.connect(":memory:")
+    db.deserialize(files["collection.anki2"])
+    row = db.execute("select models, decks, dconf from col").fetchone()
+    db.execute("update col set models = ?, decks = ?, dconf = ?", patch(*row))
+    db.commit()
+    files["collection.anki2"] = db.serialize()
+    with zipfile.ZipFile(target, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
 
 
-def note(msg: str) -> None:
-    print(f"  ....  {msg}")
+def newer_template(models: str, decks: str, dconf: str):
+    parsed = json.loads(models)
+    for model in parsed.values():
+        model["mod"] += 1
+        model["css"] += CSS_MARKER
+    return json.dumps(parsed), decks, dconf
 
 
-def import_pkg(col: Collection, path: str, label: str, with_deck_configs: bool = False):
-    # The presets are what Anki's import screen starts with for a normal user.
-    options = col._backend.get_import_anki_package_presets()
-    options.with_deck_configs = with_deck_configs
-    res = col.import_anki_package(ImportAnkiPackageRequest(package_path=path, options=options))
-    log = res.log
-    note(
-        f"import {label}: new={len(log.new)} updated={len(log.updated)} "
-        f"duplicate={len(log.duplicate)} conflicting={len(log.conflicting)} "
-        f"first_field_match={len(log.first_field_match)} missing_notetype={len(log.missing_notetype)} "
-        f"missing_deck={len(log.missing_deck)} empty_first_field={len(log.empty_first_field)}"
-    )
-    return log
+def old_preset(models: str, decks: str, dconf: str):
+    new, old = str(PRESET_ID), str(OLD_PRESET_ID)
+    assert new in json.loads(dconf), "the preset id has changed"
+    parsed = json.loads(dconf.replace(new, old))
+    parsed[old]["new"]["perDay"] = 5
+    return models, decks.replace(new, old), json.dumps(parsed)
 
 
-def nid_by_guid(col: Collection) -> dict[str, int]:
-    return {g: i for i, g in col.db.all("select id, guid from notes")}
+class User:
+    """An Anki user with an empty collection."""
+
+    def __init__(self, packages: Path):
+        self.packages = packages
+        self.dir = tempfile.TemporaryDirectory()
+        self.col = Collection(str(Path(self.dir.name) / "collection.anki2"))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.col.close()
+        self.dir.cleanup()
+
+    def load(self, name: str, presets: bool = False):
+        """Imports with the options Anki's import screen starts with. `presets` is its "Import any deck presets"."""
+        options = self.col._backend.get_import_anki_package_presets()
+        options.with_deck_configs = presets
+        path = str(self.packages / f"{name}.apkg")
+        log = self.col.import_anki_package(ImportAnkiPackageRequest(package_path=path, options=options)).log
+        self.col.models._clear_cache()  # the importer bypasses the Python wrapper's cache
+        return log
+
+    def note_ids(self) -> dict[str, int]:
+        return dict(self.col.db.all("select guid, id from notes"))
+
+    def card(self, guid: str):
+        """The note's card; fails if it has more than one."""
+        [card_id] = self.col.card_ids_of_note(self.note_ids()[guid])
+        return self.col.get_card(card_id)
+
+    def deck_of(self, guid: str) -> str:
+        return self.col.decks.name(self.card(guid).did)
+
+    def queue(self) -> list[str]:
+        """The new cards Anki would show today, in order."""
+        self.col.decks.select(self.col.decks.id_for_name(DECK))
+        queued = self.col.sched.get_queued_cards(fetch_limit=100).cards
+        return [self.col.get_card(q.card.id).note().guid for q in queued if q.card.queue == 0]
+
+    def study_one(self) -> str:
+        """Answers the first card Easy, which makes it a review card. Returns its guid."""
+        self.col.decks.select(self.col.decks.id_for_name(DECK))
+        card = self.col.sched.getCard()
+        states = self.col._backend.get_scheduling_states(card.id)
+        self.col.sched.answer_card(self.col.sched.build_answer(card=card, states=states, rating=CardAnswer.EASY))
+        card.load()
+        assert card.type == 2 and card.ivl >= 1, "the studied card is a review card"
+        return card.note().guid
+
+    def progress(self, guids) -> tuple:
+        """Every column of the notes' cards, and the whole review history."""
+        ids = [self.card(g).id for g in guids]
+        cards = [self.col.db.first("select * from cards where id = ?", i) for i in ids]
+        return cards, self.col.db.all("select * from revlog")
+
+    def preset(self) -> dict:
+        return self.col.decks.get_config(self.col.decks.by_name(DECK)["conf"])
+
+    def set_deck(self, **changes) -> None:
+        deck = self.col.decks.by_name(DECK)
+        deck.update(changes)
+        self.col.decks.save(deck)
 
 
-def new_queue_guids(col: Collection, deck_id: int) -> list[str]:
-    col.decks.select(deck_id)
-    queued = col.sched.get_queued_cards(fetch_limit=100)
-    return [col.get_card(q.card.id).note().guid for q in queued.cards if q.card.queue == 0]
+def guids(build: dict) -> list[str]:
+    return [n["guid"] for n in build["notes"]]
 
 
-def deck_named(col: Collection, name: str):
-    return col.decks.by_name(name)
+def check_content(user: User, build: dict, what: str) -> None:
+    """Every note of the build is in the collection as written, tags included."""
+    ids = user.note_ids()
+    for spec in build["notes"]:
+        note = user.col.get_note(ids[spec["guid"]])
+        equal(dict(note.items()), spec["fields"], f"{what}: fields")
+        equal(note.tags, [build["tag"]], f"{what}: tags are replaced, not merged")
 
 
-def scenario_update(pkgs: dict, m: dict, tmp: Path) -> None:
-    print("\n== Scenario 1: import v1, study, import v2 ==")
-    col = Collection(str(tmp / "update.anki2"))
-    try:
-        opts = col._backend.get_import_anki_package_presets()
-        note(f"default import options: {str(opts).strip() or '(all proto defaults)'}".replace("\n", ", "))
-        note(
-            "  i.e. update_notes=IF_NEWER, update_notetypes=IF_NEWER, merge_notetypes=False, "
-            "with_scheduling=False, with_deck_configs=False unless printed otherwise"
+def check_update(user: User, m: dict) -> None:
+    col = user.col
+    v1, v2, v3 = guids(m["v1"]), guids(m["v2"]), guids(m["v3Split"])
+    assert {*v1[:3], v1[4]} <= set(v2) <= set(v3), "guids stay the same from one export to the next"
+    [removed], [added] = set(v1) - set(v2), set(v2) - set(v1)
+    first, second = v1[:2]
+
+    user.load("v1")
+    equal(len(v1), 5, "the first export has a card for each verse")
+    equal(set(user.note_ids()), set(v1), "v1: guids")
+    check_content(user, m["v1"], "v1")
+    equal({user.deck_of(g) for g in v1}, {DECK}, "v1: deck")
+    equal(user.queue(), v1, "v1: new cards come in list order")
+
+    question, answer = user.card(second).question(), user.card(second).answer()
+    assert "<a class=hint" in question and "display: none" in question, "the hint is hidden behind a link"
+    assert 'class="context"' in question, "the front shows the lead-in"
+    assert 'class="context"' not in user.card(first).question(), "no lead-in markup without a lead-in"
+    assert 0 < answer.index('<hr id="answer">') < answer.index('class="answer"'), "answer below the divider"
+    assert 'class="info"' in answer and 'class="info"' not in question, "info on the back only"
+
+    equal(user.study_one(), first, "the first verse is studied first")
+    ids, before = user.note_ids(), user.progress(v1)
+    assert m["v1"]["notes"][0]["fields"]["Answer"] != m["v2"]["notes"][0]["fields"]["Answer"], "v2 edits the studied note"
+
+    user.load("v2")
+    check_content(user, m["v2"], "v2")
+    equal(user.note_ids(), {**ids, added: user.note_ids()[added]}, "v2: notes keep their ids, one is new")
+    equal(user.progress(v1), before, "v2: cards and review history are kept")
+    equal((user.deck_of(added), user.card(added).type), (DECK, 0), "v2: the added card is new, in the deck")
+    # Known limits: old cards keep their old order, so the added one comes late, and the removed one stays.
+    equal(user.queue(), [second, v1[2], added, removed, v1[4]], "v2: order of the new cards")
+    equal(list(col.find_notes(m["v2"]["search"])), [ids[removed]], "v2: the cleanup search finds the removed note")
+
+    log = user.load("v2")
+    equal((len(log.new), len(log.updated)), (0, 0), "the same package again changes nothing")
+
+    ids = user.note_ids()
+    [second_part] = set(v3) - set(v2)
+    user.load("v3Split")
+    check_content(user, m["v3Split"], "split")
+    equal(user.note_ids(), {**ids, second_part: user.note_ids()[second_part]}, "split: only the second part is new")
+    equal(user.progress(v1), before, "split: the first part keeps the verse's card and progress")
+    equal(user.card(second_part).type, 0, "split: the second part is a new card")
+    equal(list(col.find_notes(m["v3Split"]["search"])), [ids[removed]], "split: the cleanup search")
+
+    model_id = col.models.by_name(NOTE_TYPE)["id"]
+    user.load("newerTemplate")
+    model = col.models.by_name(NOTE_TYPE)
+    assert model["css"].endswith(CSS_MARKER), "a newer template replaces the old one"
+    equal(model["id"], model_id, "template: note type id")
+    equal([n.name for n in col.models.all_names_and_ids() if NOTE_TYPE in n.name], [NOTE_TYPE], "one note type")
+    equal(user.progress(v1), before, "template: progress is kept")
+
+
+def check_rename(user: User, m: dict) -> None:
+    v1, renamed = guids(m["v1"]), guids(m["v2Renamed"])
+    user.load("v1")
+    user.load("v2Renamed")
+    check_content(user, m["v2Renamed"], "rename")
+    equal(set(user.note_ids()), {*v1, *renamed}, "rename: no duplicates")
+    # Known limit: Anki matches decks by name, so a renamed deck becomes a second one.
+    for guid in {*v1, *renamed}:
+        equal(user.deck_of(guid), DECK if guid in v1 else "Import Check Renamed", "rename: deck")
+
+
+def check_two_decks(user: User, m: dict) -> None:
+    """Exported in the same second, their packages hold the same deck, note and card ids."""
+    user.load("v1")
+    user.load("otherDeck")
+    for name in ("v1", "otherDeck"):
+        check_content(user, m[name], name)
+        equal({user.deck_of(g) for g in guids(m[name])}, {m[name]["deckName"]}, "two decks: deck")
+
+
+def check_preset_ticked(user: User, m: dict) -> None:
+    default = user.col.decks.get_config(1)
+    user.load("v1", presets=True)
+    preset = user.preset()
+    equal((preset["id"], preset["name"], preset["new"]["perDay"]), (PRESET_ID, "manna.cards", 3), "preset")
+    equal(user.queue(), guids(m["v1"])[:3], "Anki serves 3 new cards")
+    # Anki reads an empty list as seven normal days, which its own default spells out.
+    preset["easyDaysPercentages"] = preset["easyDaysPercentages"] or [1.0] * 7
+    preset["new"]["perDay"] = default["new"]["perDay"]
+    for key in ("id", "name", "mod", "usn"):
+        del preset[key], default[key]
+    equal(preset, default, "the preset is otherwise Anki's default")
+    assert user.col._backend.get_import_anki_package_presets().with_deck_configs, "Anki remembers the tick"
+
+    user.load("v2", presets=True)
+    equal(user.preset()["id"], PRESET_ID, "the deck stays on the preset")
+    equal(len(user.col.decks.all_config()), 2, "the preset is imported once")
+
+    # The user's own limits.
+    preset = user.preset()
+    preset["new"]["perDay"] = 7
+    user.col.decks.update_config(preset)
+    user.set_deck(newLimit=9)
+    user.load("v2", presets=True)
+    equal(user.preset()["new"]["perDay"], 7, "a limit changed in the preset is kept")
+    equal(user.col.decks.by_name(DECK)["newLimit"], 9, "a limit set for this deck only is kept")
+
+    own = user.col.decks.add_config("My preset")["id"]
+    user.set_deck(conf=own)
+    user.load("v2")
+    equal(user.preset()["id"], own, "not ticked, the deck stays on the user's preset")
+    user.load("v2", presets=True)
+    equal(user.preset()["id"], PRESET_ID, "known limit: ticked, the deck moves back to ours")
+
+
+def check_preset_ticked_later(user: User, m: dict) -> None:
+    decks = user.col.decks
+    default = decks.get_config(1)
+    default["new"]["perDay"] = 11
+    decks.update_config(default)
+    decks.id("On Default")
+    own_deck = decks.get(decks.id("On my preset"))
+    own_deck["conf"] = decks.add_config("My preset")["id"]
+    decks.save(own_deck)
+
+    user.load("v1")
+    equal(user.preset()["id"], 1, "not ticked, the deck uses Default")
+    equal(len(decks.all_config()), 2, "not ticked, no preset is added")
+    user.study_one()
+
+    def others():
+        return (
+            [c for c in decks.all_config() if c["id"] != PRESET_ID],
+            [decks.by_name(name) for name in ("Default", "On Default", "On my preset")],
+            user.progress(guids(m["v1"])),
         )
 
-        import_pkg(col, pkgs["v1"], "v1")
-        ids = nid_by_guid(col)
-        check("v1: note count is 5", col.note_count() == 5, col.note_count())
-        check("v1: guids stored exactly as written", sorted(ids) == sorted(m["v1Order"]), sorted(ids))
-        deck = deck_named(col, "Import Check")
-        check("v1: deck 'Import Check' exists", deck is not None)
-        did = deck["id"]
-        check("v1: all cards in that deck", col.decks.card_count(did, include_subdecks=False) == 5)
-        notetypes = [nt.name for nt in col.models.all_names_and_ids()]
-        check("v1: exactly one 'Bible Memorization' note type", notetypes.count("Bible Memorization") == 1, notetypes)
-        nt = col.models.by_name("Bible Memorization")
-        check("v1: note type kept its fixed id", nt["id"] == m["modelId"], nt["id"])
-        check(
-            "v1: note type fields in order",
-            [f["name"] for f in nt["flds"]] == ["Reference", "Context", "Answer", "Hint", "Info"],
-        )
-        dues = col.db.all("select n.guid, c.due from cards c join notes n on n.id = c.nid order by c.due")
-        note(f"v1 card due values after import: {[d for _, d in dues]}")
-        check("v1: new card due order follows the order of the notes", [g for g, _ in dues] == m["v1Order"])
-        queue = new_queue_guids(col, did)
-        check("v1: study queue presents new cards in order", queue == m["v1Order"], queue)
-        csums = col.db.list("select csum from notes")
-        note(f"csum after import (writer stores 0): {csums}")
-        sflds = col.db.list("select sfld from notes order by id")
-        check("v1: sort field is Reference", sflds[0] == "John 3:16", sflds)
-        mod = col.db.scalar("select mod from notes where guid = ?", m["changedGuid"])
-        note(f"note mod after import: {mod} (exportedAt was {m['builds']['v1']['exportedAt']})")
-
-        # Hint rendering.
-        card = col.get_card(col.card_ids_of_note(ids[m["v1Order"][1]])[0])
-        q = card.question()
-        a = card.answer()
-        print("\n  -- rendered question (v1, John 3:17) --\n" + q + "\n  -- rendered answer --\n" + a + "\n")
-        check("render: {{hint:Hint}} becomes a reveal link", "<a class=hint" in q and "onclick=" in q and ">\nHint</a>" in q)
-        check("render: hint text is hidden until clicked", "display: none" in q)
-        check("render: context wrapper present", 'class="context"' in q)
-        check("render: answer shows after divider", 0 < a.index('<hr id="answer">') < a.index('class="answer"'))
-        check("render: info shows on the back only", 'class="info"' in a and 'class="info"' not in q)
-        first = col.get_card(col.card_ids_of_note(ids[m["v1Order"][0]])[0])
-        check("render: no hint/context markup when fields empty (John 3:16 has no Context)", 'class="context"' not in first.question())
-
-        # Answer the first card Easy so it becomes a review card with an interval.
-        studied = col.sched.getCard()
-        check("study: first card served is John 3:16", studied.note().guid == m["v1Order"][0], studied.note().guid)
-        states = col._backend.get_scheduling_states(studied.id)
-        col.sched.answer_card(col.sched.build_answer(card=studied, states=states, rating=CardAnswer.EASY))
-        before = col.get_card(studied.id)
-        sched_before = (before.type, before.queue, before.due, before.ivl, before.factor, before.reps, before.did)
-        note(f"studied card (type, queue, due, ivl, factor, reps, did) = {sched_before}")
-        check("study: card now has a review interval", before.ivl >= 1 and before.type == 2, before.ivl)
-        changed_nid = ids[m["changedGuid"]]
-        check("study: studied card belongs to the note that v2 changes", before.nid == changed_nid)
-
-        # v2.
-        import_pkg(col, pkgs["v2"], "v2")
-        ids2 = nid_by_guid(col)
-        check("v2: note count is 6 (5 kept, 1 added, removed one still present)", col.note_count() == 6, col.note_count())
-        check("v2: no duplicate guids", len(ids2) == col.note_count())
-        dup_cards = col.db.scalar("select count(*) from (select nid from cards group by nid having count(*) > 1)")
-        check("v2: still one card per note", dup_cards == 0 and col.card_count() == 6, col.card_count())
-        check("v2: changed note kept its id", ids2[m["changedGuid"]] == changed_nid)
-        changed = col.get_note(changed_nid)
-        check("v2: changed note has new Answer", changed["Answer"] == m["changedAnswer"], changed["Answer"][:60])
-        note(f"changed note tags after v2: {changed.tags}")
-        check("v2: changed note has the r2 tag", m["revisionTag"]["v2"] in changed.tags)
-        check("v2: changed note's r1 tag replaced (not merged)", m["revisionTag"]["v1"] not in changed.tags, changed.tags)
-        note(f"changed note mod after v2: {changed.mod} (v2 exportedAt {m['builds']['v2']['exportedAt']})")
-        after = col.get_card(studied.id)
-        sched_after = (after.type, after.queue, after.due, after.ivl, after.factor, after.reps, after.did)
-        check("v2: studied card kept its scheduling", sched_after == sched_before, sched_after)
-        revlog = col.db.scalar("select count(*) from revlog where cid = ?", studied.id)
-        check("v2: review history kept", revlog == 1, revlog)
-        unchanged_ids = all(ids2[g] == ids[g] for g in m["v1Order"])
-        check("v2: every v1 note kept its id", unchanged_ids)
-        check("v2: added note arrived", m["addedGuid"] in ids2)
-        added_card = col.get_card(col.card_ids_of_note(ids2[m["addedGuid"]])[0])
-        check("v2: added note's card is in the deck", added_card.did == did, added_card.did)
-        check("v2: added card is new", added_card.type == 0 and added_card.queue == 0)
-        removed = col.get_note(ids2[m["removedGuid"]])
-        check("v2: removed note still present", removed is not None)
-        check("v2: removed note still has only the r1 tag", removed.tags == [m["revisionTag"]["v1"]], removed.tags)
-        dues2 = col.db.all(
-            "select n.guid, c.due from cards c join notes n on n.id = c.nid where c.type = 0 order by c.due"
-        )
-        note(f"new-card due values after v2: {[(g.split(':')[3], d) for g, d in dues2]}")
-        queue2 = new_queue_guids(col, did)
-        note(f"study queue after v2: {[g.split(':')[3] for g in queue2]}")
-        due_of = dict(dues2)
-        check("v2: added card's due is its v2 order (2)", due_of[m["addedGuid"]] == 2, due_of[m["addedGuid"]])
-        moved = m["v2Order"][3]  # John 3:18: due 2 in v1, order 3 in v2
-        # Anki never touches existing cards on import (not even with with_scheduling=True), so an
-        # existing new card keeps the due it got from v1 even if its position changed in v2.
-        known(
-            "v2: existing new card's due is moved to its v2 order (John 3:18 -> 3)",
-            due_of[moved] == 3,
-            f"due is {due_of[moved]}",
-        )
-        want = [g for g in m["v2Order"] if g != m["changedGuid"]]
-        known(
-            "v2: new cards are studied in v2 order (17, 21, 18, 20; removed 19 ignored)",
-            [g for g in queue2 if g != m["removedGuid"]] == want,
-            [g.split(":")[3] for g in queue2],
-        )
-        check("v2: removed note's card is still in the study queue", m["removedGuid"] in queue2)
-
-        # Cleanup search.
-        d = m["deckId"]
-        r = m["revisionTag"]["v2"]
-        candidates = [
-            f"tag:bm::{d}::* -tag:{r}",
-            f'"tag:bm::{d}::*" -"tag:{r}"',
-            f"tag:bm::{d} -tag:{r}",
-        ]
-        for search in candidates:
-            try:
-                found = list(col.find_notes(search))
-            except Exception as e:  # noqa: BLE001
-                note(f"search {search!r} raised {e}")
-                continue
-            check(f"cleanup search {search!r} finds exactly the removed note", found == [ids2[m["removedGuid"]]], found)
-        everything = list(col.find_notes(f"tag:bm::{d}::*"))
-        check("deck tag search finds every note of the deck", len(everything) == 6, len(everything))
-        check("revision tag search finds the 5 current notes", len(col.find_notes(f"tag:{r}")) == 5)
-
-        # Re-importing the same package changes nothing.
-        log = import_pkg(col, pkgs["v2"], "v2 again")
-        check("v2 again: no new or updated notes", len(log.new) == 0 and len(log.updated) == 0)
-        check("v2 again: note count unchanged", col.note_count() == 6)
-        notetypes = [nt.name for nt in col.models.all_names_and_ids()]
-        check("v2: still exactly one 'Bible Memorization' note type", notetypes.count("Bible Memorization") == 1, notetypes)
-
-        # A later TEMPLATE_VERSION (newer note type mod) replaces the template in place.
-        import_pkg(col, pkgs["templateBump"], "template bump")
-        col.models._clear_cache()  # the Python wrapper caches note types; the importer bypasses it
-        nt = col.models.by_name("Bible Memorization")
-        note(f"note type mod after template bump: {nt['mod']}")
-        check("template bump: note type CSS replaced", m["templateMarker"] in nt["css"])
-        check("template bump: same note type id", nt["id"] == m["modelId"])
-        notetypes = [x.name for x in col.models.all_names_and_ids()]
-        check("template bump: no second note type", notetypes.count("Bible Memorization") == 1, notetypes)
-        check("template bump: note count unchanged", col.note_count() == 6)
-        again = col.get_card(studied.id)
-        check(
-            "template bump: studied card kept its scheduling",
-            (again.type, again.queue, again.due, again.ivl, again.factor, again.reps, again.did) == sched_before,
-        )
-    finally:
-        col.close()
+    before = others()
+    user.load("v1", presets=True)
+    equal(user.preset()["id"], PRESET_ID, "ticked, the deck moves to the preset")
+    equal(others(), before, "progress and the user's other decks and presets are unchanged")
+    user.load("v2")
+    equal(user.preset()["id"], PRESET_ID, "a later import without the tick leaves it there")
 
 
-def scenario_rename(pkgs: dict, m: dict, tmp: Path) -> None:
-    print("\n== Scenario 2: deck renamed between v1 and v2 (same deck id) ==")
-    col = Collection(str(tmp / "rename.anki2"))
-    try:
-        import_pkg(col, pkgs["v1"], "v1")
-        import_pkg(col, pkgs["v2Renamed"], "v2 renamed")
-        names = sorted(d.name for d in col.decks.all_names_and_ids())
-        note(f"decks after import: {names}")
-        old = deck_named(col, "Import Check")
-        new = deck_named(col, "Import Check Renamed")
-        ids = nid_by_guid(col)
-        where = {
-            g.split(":")[3]: col.decks.name(col.get_card(col.card_ids_of_note(i)[0]).did) for g, i in ids.items()
-        }
-        note(f"deck of each card: {where}")
-        check("rename: note count is 6, no duplicates", col.note_count() == 6 and len(ids) == 6)
-        check("rename: old deck still exists", old is not None)
-        check("rename: a deck with the new name was created", new is not None)
-        kept = [where[g.split(":")[3]] for g in m["v1Order"]]
-        check("rename: existing cards stay in the old deck", all(k == "Import Check" for k in kept), kept)
-        added = where[m["addedGuid"].split(":")[3]]
-        note(f"rename: the added note's card went to {added!r}")
-        changed = col.get_note(ids[m["changedGuid"]])
-        check("rename: notes still updated in place", changed["Answer"] == m["changedAnswer"])
-        if old is not None:
-            note(f"old deck id {old['id']}; new deck id {new['id'] if new else None}")
-    finally:
-        col.close()
+def check_old_preset(user: User, m: dict) -> None:
+    user.load("oldPreset", presets=True)
+    old = user.preset()
+    equal((old["id"], old["new"]["perDay"]), (OLD_PRESET_ID, 5), "old export")
+    user.study_one()
+    before = user.progress(guids(m["v1"]))
+    user.load("v1", presets=True)
+    equal(user.preset()["new"]["perDay"], 3, "a new export moves the deck to 3 a day")
+    equal(user.progress(guids(m["v1"])), before, "old preset: progress is kept")
+    equal(user.col.decks.get_config(OLD_PRESET_ID), old, "the old preset stays as it was")
 
 
-def scenario_collide(pkgs: dict, m: dict, tmp: Path) -> None:
-    print("\n== Scenario 3: different decks whose package note/card ids collide ==")
-    col = Collection(str(tmp / "collide.anki2"))
-    try:
-        import_pkg(col, pkgs["collideA"], "collideA")
-        import_pkg(col, pkgs["collideB"], "collideB")
-        rows = col.db.all("select id, guid from notes")
-        note(f"notes: {rows}")
-        check("collide: both notes imported", col.note_count() == 2 and col.card_count() == 2)
-        check("collide: ids remapped to be unique", len({r[0] for r in rows}) == 2)
-        check(
-            "collide: each card in its own deck",
-            sorted(col.decks.name(col.get_card(c).did) for c in col.find_cards("")) == ["Collide A", "Collide B"],
-        )
-    finally:
-        col.close()
-
-
-def preset_of(col: Collection, name: str = "Import Check"):
-    return col.decks.get_config(deck_named(col, name)["conf"])
-
-
-def presets_named_manna(col: Collection) -> list[int]:
-    return sorted(c["id"] for c in col.decks.all_config() if c["name"] == "manna.cards")
-
-
-def study_one(col: Collection, name: str = "Import Check") -> int:
-    """Answers the deck's next card Easy and returns its id."""
-    col.decks.select(deck_named(col, name)["id"])
-    card = col.sched.getCard()
-    states = col._backend.get_scheduling_states(card.id)
-    col.sched.answer_card(col.sched.build_answer(card=card, states=states, rating=CardAnswer.EASY))
-    return card.id
-
-
-def progress(col: Collection) -> tuple:
-    cards = col.db.all("select id, did, type, queue, due, ivl, factor, reps, lapses, data from cards order by id")
-    return cards, col.db.all("select * from revlog order by id")
-
-
-def without_stamps(conf: dict) -> dict:
-    return {k: v for k, v in conf.items() if k not in ("id", "name", "mod", "usn")}
-
-
-def scenario_preset(pkgs: dict, m: dict, tmp: Path) -> None:
-    print("\n== Scenario 4: the manna.cards deck options preset ==")
-    # "ticked" is Anki's import option "Import any deck presets".
-    new_id, old_id = m["presetId"], m["oldPresetId"]
-
-    print("\n  -- a: first import, ticked --")
-    col = Collection(str(tmp / "preset_a.anki2"))
-    try:
-        fresh_default = col.decks.get_config(1)
-        import_pkg(col, pkgs["v1"], "v1 ticked", with_deck_configs=True)
-        conf = preset_of(col)
-        check("a: deck uses the 'manna.cards' preset", (conf["id"], conf["name"]) == (new_id, "manna.cards"), conf["name"])
-        check("a: the preset allows 3 new cards a day", conf["new"]["perDay"] == 3, conf["new"]["perDay"])
-        queue = new_queue_guids(col, deck_named(col, "Import Check")["id"])
-        check("a: Anki serves 3 new cards", queue == m["v1Order"][:3], len(queue))
-        ours, theirs = without_stamps(conf), without_stamps(fresh_default)
-        # Anki reads an empty list as seven normal days, which is what its own default spells out.
-        ours["easyDaysPercentages"] = ours["easyDaysPercentages"] or [1.0] * 7
-        ours["new"] = {**ours["new"], "perDay": theirs["new"]["perDay"]}
-        diff = {k: (ours.get(k), theirs.get(k)) for k in ours.keys() | theirs.keys() if ours.get(k) != theirs.get(k)}
-        check("a: the preset otherwise matches Anki's own default", not diff, diff)
-        remembered = col._backend.get_import_anki_package_presets().with_deck_configs
-        check("a: Anki remembers the tick for the next import", remembered)
-        import_pkg(col, pkgs["v2"], "v2 ticked", with_deck_configs=True)
-        check("a: re-import keeps one 'manna.cards' preset", presets_named_manna(col) == [new_id])
-        check("a: re-import keeps the deck on it", preset_of(col)["id"] == new_id)
-    finally:
-        col.close()
-
-    print("\n  -- b, c, f: first import not ticked, study, re-import ticked --")
-    col = Collection(str(tmp / "preset_c.anki2"))
-    try:
-        # Other decks: one on Default with a limit of the user's own, one on the user's own preset.
-        default = col.decks.get_config(1)
-        default["new"]["perDay"] = 11
-        col.decks.update_config(default)
-        col.decks.id("On Default")
-        own = col.decks.add_config("My preset")
-        own_deck = col.decks.get(col.decks.id("On my preset"))
-        own_deck["conf"] = own["id"]
-        col.decks.save(own_deck)
-
-        import_pkg(col, pkgs["v1"], "v1 not ticked")
-        check("b: import succeeds and the deck lands on Default", preset_of(col)["id"] == 1, preset_of(col)["name"])
-        check("b: so it gets the limit of the user's Default", preset_of(col)["new"]["perDay"] == 11)
-        check("b: no 'manna.cards' preset is added", presets_named_manna(col) == [])
-        study_one(col)
-        before = progress(col)
-        configs = {c["id"]: c for c in col.decks.all_config()}
-        others = {n: deck_named(col, n) for n in ("Default", "On Default", "On my preset")}
-
-        import_pkg(col, pkgs["v1"], "v1 again, ticked", with_deck_configs=True)
-        check("c: the deck moves to the preset", preset_of(col)["id"] == new_id, preset_of(col)["name"])
-        check("c: at 3 new cards a day", preset_of(col)["new"]["perDay"] == 3)
-        check("f: cards and review history are unchanged", progress(col) == before)
-        after = {c["id"]: c for c in col.decks.all_config()}
-        check("f: Default and the user's own preset are unchanged", all(after[i] == c for i, c in configs.items()))
-        check("f: other decks are unchanged", all(deck_named(col, n) == d for n, d in others.items()))
-
-        import_pkg(col, pkgs["v2"], "v2 not ticked")
-        check("c: a later import without the tick leaves the deck on the preset", preset_of(col)["id"] == new_id)
-    finally:
-        col.close()
-
-    print("\n  -- d: the old preset, 5 a day, already imported --")
-    col = Collection(str(tmp / "preset_d.anki2"))
-    try:
-        import_pkg(col, pkgs["oldPreset"], "old export ticked", with_deck_configs=True)
-        check("d: old export gives 5 a day", (preset_of(col)["id"], preset_of(col)["new"]["perDay"]) == (old_id, 5))
-        study_one(col)
-        before = progress(col)
-        old_conf = col.decks.get_config(old_id)
-        import_pkg(col, pkgs["v1"], "new export ticked", with_deck_configs=True)
-        check("d: the deck moves to 3 new cards a day", preset_of(col)["new"]["perDay"] == 3, preset_of(col)["new"]["perDay"])
-        check("d: cards and review history are unchanged", progress(col) == before)
-        check("d: the old preset stays, unused and unchanged", col.decks.get_config(old_id) == old_conf)
-        note(f"presets named manna.cards: {presets_named_manna(col)}")
-    finally:
-        col.close()
-
-    print("\n  -- e: the user's own limits, then re-import ticked --")
-    col = Collection(str(tmp / "preset_e.anki2"))
-    try:
-        import_pkg(col, pkgs["v1"], "v1 ticked", with_deck_configs=True)
-        conf = preset_of(col)
-        conf["new"]["perDay"] = 7
-        col.decks.update_config(conf)
-        import_pkg(col, pkgs["v2"], "v2 ticked", with_deck_configs=True)
-        check("e: a limit changed in the preset is kept", preset_of(col)["new"]["perDay"] == 7, preset_of(col)["new"]["perDay"])
-
-        deck = deck_named(col, "Import Check")
-        deck["newLimit"] = 9
-        col.decks.save(deck)
-        import_pkg(col, pkgs["v2"], "v2 ticked again", with_deck_configs=True)
-        limit = deck_named(col, "Import Check")["newLimit"]
-        check("e: a limit set on Anki's 'This deck' tab is kept", limit == 9, limit)
-
-        deck = deck_named(col, "Import Check")
-        deck["conf"] = col.decks.add_config("My preset")["id"]
-        col.decks.save(deck)
-        import_pkg(col, pkgs["v2"], "v2 not ticked")
-        check("e: not ticked, a deck moved to another preset stays there", preset_of(col)["name"] == "My preset")
-        import_pkg(col, pkgs["v2"], "v2 ticked, deck on another preset", with_deck_configs=True)
-        known("e: ticked, a deck moved to another preset stays there", preset_of(col)["name"] == "My preset", preset_of(col)["name"])
-    finally:
-        col.close()
-
-
-def main() -> int:
-    print(f"Anki {anki_version}")
-    with tempfile.TemporaryDirectory() as t:
-        tmp = Path(t)
-        subprocess.run(["npx", "tsx", "scripts/make-test-apkg.ts", str(tmp / "pkg")], cwd=ROOT, check=True)
-        m = json.loads((tmp / "pkg" / "manifest.json").read_text())
-        pkgs = m["packages"]
-        scenario_update(pkgs, m, tmp)
-        scenario_rename(pkgs, m, tmp)
-        scenario_collide(pkgs, m, tmp)
-        scenario_preset(pkgs, m, tmp)
-    failed = [r for r in results if not r[0]]
-    print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed (Anki {anki_version})")
-    for _, name, detail in failed:
-        print(f"  FAIL  {name}  [{detail}]")
-    for ok, name, detail in limits:
-        print(f"  {'UNEXPECTED-PASS' if ok else 'KNOWN-LIMIT'}  {name}  [{detail}]")
-    return 1 if failed else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+with tempfile.TemporaryDirectory() as tmp:
+    packages = Path(tmp)
+    subprocess.run(["npx", "tsx", "scripts/make-test-apkg.ts", tmp], cwd=ROOT, check=True)
+    manifest = json.loads((packages / "manifest.json").read_text())
+    patch_package(packages / "v3Split.apkg", packages / "newerTemplate.apkg", newer_template)
+    patch_package(packages / "v1.apkg", packages / "oldPreset.apkg", old_preset)
+    for check in (
+        check_update,
+        check_rename,
+        check_two_decks,
+        check_preset_ticked,
+        check_preset_ticked_later,
+        check_old_preset,
+    ):
+        with User(packages) as user:
+            check(user, manifest)
+        print(f"ok  {check.__name__}")
