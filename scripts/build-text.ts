@@ -21,7 +21,7 @@ import type {
 } from '../src/lib/core/model.ts';
 
 /**
- * Unpinned "latest" packages, last downloaded 2026-11-26. All public domain except the LSV
+ * Unpinned "latest" packages, last downloaded 2026-12-23. All public domain except the LSV
  * (Covenant Press, CC BY-SA 4.0).
  */
 const SOURCES = {
