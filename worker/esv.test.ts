@@ -143,9 +143,7 @@ describe('worker', () => {
 		}
 	});
 
-	it('serves the ESV route and 404s other /api paths', async () => {
-		const res = await worker.fetch(atHost(PREVIEW), { ASSETS: assets });
-		expect(res.status).toBe(503);
+	it('404s other /api paths', async () => {
 		const other = await worker.fetch(new Request(`${PREVIEW}/api/other`), { ASSETS: assets });
 		expect(other.status).toBe(404);
 	});

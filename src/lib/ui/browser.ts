@@ -59,7 +59,7 @@ export function fileName(name: string, extension: string): string {
 	return `${cleanDeckName(name).replace(/[\\/:*?"<>|]+/g, '-')}.${extension}`;
 }
 
-export function downloadFile(name: string, data: BlobPart, type: string): void {
+function downloadFile(name: string, data: BlobPart, type: string): void {
 	const url = URL.createObjectURL(new Blob([data], { type }));
 	const a = Object.assign(document.createElement('a'), { href: url, download: name });
 	document.body.append(a);

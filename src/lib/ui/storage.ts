@@ -7,7 +7,7 @@ import type { DeckDefinition, TranslationId } from '#lib/core/model.ts';
 import { offeredTranslation } from '#lib/core/translations.ts';
 
 /** What the last export contained, to describe the next one. `at` is in milliseconds. */
-export interface ExportSnapshot {
+interface ExportSnapshot {
 	labels: string[];
 	guids: string[];
 	name: string;
