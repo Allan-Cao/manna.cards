@@ -5,7 +5,9 @@ describe('findBook', () => {
 	it('finds each of the 66 books by its id, name and every alias, none of them shared', () => {
 		expect(new Set(BOOKS.map((b) => b.id)).size).toBe(66);
 		for (const book of BOOKS) {
-			for (const text of [book.name, ...book.aliases]) {
+			// 'Jud' could be Judges, so Jude is the one book not found by its id.
+			const id = book.id === 'JUD' ? [] : [book.id];
+			for (const text of [...id, book.name, ...book.aliases]) {
 				expect(findBook(text), text).toBe(book);
 			}
 		}
@@ -14,6 +16,7 @@ describe('findBook', () => {
 	it.each([
 		['PSALMS', 'PSA'],
 		['Gen.', 'GEN'],
+		['Phlm', 'PHM'],
 		['Song  of   Songs', 'SNG'],
 		['  1   Jn.  ', '1JN'],
 		['1John', '1JN'],
