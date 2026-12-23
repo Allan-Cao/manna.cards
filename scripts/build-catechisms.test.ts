@@ -99,6 +99,17 @@ ${questions.slice(2).join('\n')}
 		const bad = [good[0], qa(2, 'Q?', 'A. (Hezek 1:1)'), good[2]];
 		expect(() => convertFairview(page(bad), small, [3])).toThrow(/Hezek/);
 	});
+	it.each(['Matt 99:99', 'Gen 3:9-2', 'Rom 5:22a'])('rejects %s, which does not exist', (ref) => {
+		const bad = [good[0], qa(2, 'Q?', `A. (${ref})`), good[2]];
+		expect(() => convertFairview(page(bad), small, [3])).toThrow(/bcc: question 2: /);
+	});
+	it('accepts part-verse letters', () => {
+		const parts = [good[0], qa(2, 'Q?', 'A. (Rom 5:19a; Matt 6:10b,c)'), good[2]];
+		expect(convertFairview(page(parts), small, [3]).questions[1].proofs).toEqual([
+			'Romans 5:19a',
+			'Matthew 6:10bc'
+		]);
+	});
 	it('rejects sections that start elsewhere than the registry says', () => {
 		const moved = { ...small, sections: [small.sections[0], { heading: 'Ten Things', first: 2 }] };
 		expect(() => convertFairview(page(good), moved, [3])).toThrow(/sections/);
@@ -162,6 +173,11 @@ CONFESSION`;
 		expect(text.questions.map((q) => q.proofs)).toEqual([[], ['Hebrews 2:17'], ['Galatians 3:10']]);
 		expect(() => convertCompendium(book(), small, [], cites, { 2: 'Gal 3:10' })).toThrow(
 			/question 2/
+		);
+	});
+	it('rejects a proof that does not exist', () => {
+		expect(() => convertCompendium(book(), small, [], cites, { 3: 'Matt 99:99' })).toThrow(
+			/hsc: question 3: Matthew 99:99/
 		);
 	});
 	it('applies the fixes it is given', () => {

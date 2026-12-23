@@ -15,7 +15,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CATECHISMS } from '../src/lib/core/catechisms.ts';
-import type { Versification } from '../src/lib/core/model.ts';
 import { parseReference } from '../src/lib/core/refs.ts';
 import { versificationFor } from '../src/lib/core/versification.ts';
 import type {
@@ -52,7 +51,8 @@ import {
 	type Fix as MarginFix
 } from './tcp-shorter-catechism.ts';
 
-const EN_DASH = '–';
+/** The verse counts that every catechism's proofs are checked against. */
+const KJV = versificationFor('kjv');
 
 /** Collapses whitespace and drops any space left before punctuation ("Creation ," becomes "Creation,"). */
 const collapse = (s: string) =>
@@ -100,16 +100,15 @@ const words = (text: string) => new Set(text.toLowerCase().match(/[a-z]+/g) ?? [
  * The Shorter Catechism: question and answer text from Creeds.json, proofs from the margin of the
  * 1649 printing (see tcp-shorter-catechism.ts), corrected by `fixes`. Besides the usual checks,
  * the printing has as many questions as the text and each shares most of its words with the
- * text's (half the words of the longer), every question has proofs except those in `withoutProofs`, and every proof label reads
- * back unchanged through the app's reference parser with the KJV's verse counts.
+ * text's (half the words of the longer), and every question has proofs except those in
+ * `withoutProofs`.
  */
 export function convertShorterCatechism(
 	creeds: RawCatechism,
 	tei: string,
 	catechism: Catechism = CATECHISMS.wsc,
 	withoutProofs: readonly number[] = WSC_WITHOUT_PROOFS,
-	fixes: Readonly<Record<number, readonly MarginFix[]>> = WSC_PROOF_FIXES,
-	versification: Versification = versificationFor('kjv')
+	fixes: Readonly<Record<number, readonly MarginFix[]>> = WSC_PROOF_FIXES
 ): CatechismText {
 	const { id, count } = catechism;
 	const text = creeds.Data.map((e): CatechismQuestion => ({
@@ -135,28 +134,13 @@ export function convertShorterCatechism(
 		}
 		const proofs: string[] = [];
 		for (const note of fixNotes(n, printed.notes, fixes)) {
-			for (const label of marginLabels(note, versification)) {
+			for (const label of marginLabels(note, KJV)) {
 				if (!proofs.includes(label)) proofs.push(label);
 			}
 		}
-		for (const label of proofs) {
-			let parsed: string;
-			try {
-				parsed = parseReference(label, versification).label;
-			} catch (e) {
-				throw new Error(`${id}: question ${n}: ${label}: ${(e as Error).message}`, {
-					cause: e
-				});
-			}
-			if (parsed !== label.replaceAll(EN_DASH, '-')) {
-				throw new Error(`${id}: question ${n}: ${label} reads back as ${parsed}`);
-			}
-		}
-		const expectNone = withoutProofs.includes(n);
-		if (expectNone && proofs.length) throw new Error(`${id}: question ${n} has proofs`);
-		if (!expectNone && !proofs.length) throw new Error(`${id}: question ${n} has no proof`);
 		return { ...question, proofs };
 	});
+	checkProofs(id, questions, withoutProofs);
 	return {
 		id,
 		source:
@@ -175,6 +159,35 @@ function checkQuestions(id: CatechismId, count: number, questions: CatechismQues
 		if (q.q === '' || q.a === '')
 			throw new Error(`${id}: question ${q.n} has an empty question or answer`);
 	});
+}
+
+/**
+ * Throws unless every proof label, less its part-verse letters ("5a"), reads back unchanged through
+ * the app's reference parser, and every question has proofs except those in `withoutProofs`.
+ */
+function checkProofs(
+	id: CatechismId,
+	questions: CatechismQuestion[],
+	withoutProofs?: readonly number[]
+): void {
+	for (const { n, proofs } of questions) {
+		for (const label of proofs) {
+			const plain = label.replace(/(\d)[a-z]+/g, '$1').replaceAll('–', '-');
+			let parsed: string;
+			try {
+				parsed = parseReference(plain, KJV).label;
+			} catch (e) {
+				throw new Error(`${id}: question ${n}: ${label}: ${(e as Error).message}`, { cause: e });
+			}
+			if (parsed !== plain) {
+				throw new Error(`${id}: question ${n}: ${label} reads back as ${parsed}`);
+			}
+		}
+		if (!withoutProofs) continue;
+		const expectNone = withoutProofs.includes(n);
+		if (expectNone && proofs.length) throw new Error(`${id}: question ${n} has proofs`);
+		if (!expectNone && !proofs.length) throw new Error(`${id}: question ${n} has no proof`);
+	}
 }
 
 /** The questions of The Baptist Catechism for Children whose answer has no proof list ("Six."). */
@@ -202,11 +215,7 @@ export function convertFairview(
 		};
 	});
 	checkQuestions(id, count, questions);
-	for (const q of questions) {
-		const expectNone = withoutProofs.includes(q.n);
-		if (expectNone && q.proofs.length) throw new Error(`${id}: question ${q.n} has proofs`);
-		if (!expectNone && !q.proofs.length) throw new Error(`${id}: question ${q.n} has no proof`);
-	}
+	checkProofs(id, questions, withoutProofs);
 	const starts = (list: readonly { first: number }[]) => list.map((s) => s.first).join(',');
 	if (sections && starts(sections) !== starts(parsed.sections)) {
 		throw new Error(
@@ -242,6 +251,7 @@ export function convertCompendium(
 		return { n, q: cleanQuestion(tidyReferences(q)), a: moved.a, proofs };
 	});
 	checkQuestions(id, count, questions);
+	checkProofs(id, questions);
 	const printed = parsed.sections.map((s) => s.first);
 	if (printed[0] !== 1) printed.unshift(1);
 	const registry = (sections ?? []).map((s) => s.first);
