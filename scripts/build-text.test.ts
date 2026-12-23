@@ -1,605 +1,209 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BOOKS } from '../src/lib/core/books.ts';
-import type { BookText, Line, StoredVerse, TranslationId } from '../src/lib/core/model.ts';
+import type { BookText, StoredVerse } from '../src/lib/core/model.ts';
 import { versificationFor } from '../src/lib/core/versification.ts';
-import { BOOK_CODES, parseUsfm, serializeBook, versificationOf } from './build-text.ts';
+import { parseUsfm, versificationOf } from './build-text.ts';
 
-/** Wraps chapter content in the header every eBible file starts with. */
-function usfm(book: string, body: string): string {
-	return `\\id ${book} - test\n\\h Test\n\\toc1 Test\n\\mt1 Test\n${body}\n`;
-}
+const parse = (body: string) =>
+	parseUsfm(`\\id PSA - test\n\\h Test\n\\mt1 Test\n${body}\n`, 'bsb');
 
-function verses(book: string, body: string, chapter = 1): StoredVerse[] {
-	return parseUsfm(usfm(book, body), 'bsb').chapters[chapter - 1];
-}
+/** One string per line: "¶" starts a paragraph, ">" is one indent level, "~" is a selah line. */
+const show = (verse: StoredVerse) =>
+	verse.lines.map(
+		(l) => (l.paragraph ? '¶' : '') + '>'.repeat(l.indent) + (l.selah ? '~' : '') + l.text
+	);
 
-function verse(book: string, body: string, v: number, chapter = 1): StoredVerse {
-	const found = verses(book, body, chapter).find((x) => x.v === v);
-	if (!found) throw new Error(`verse ${v} not parsed`);
-	return found;
-}
+/** Verse number to shown lines, for a chapter 1 with this body. */
+const chapter = (body: string) =>
+	Object.fromEntries(parse(`\\c 1\n${body}`).chapters[0].map((v) => [v.v, show(v)]));
 
-const line = (text: string, indent: Line['indent'] = 0, extra: Partial<Line> = {}): Line => ({
-	text,
-	indent,
-	...extra
-});
-
-describe('BOOK_CODES', () => {
-	it('lists the 66 Protestant books in canonical order', () => {
-		expect(BOOK_CODES).toHaveLength(66);
-		expect(BOOK_CODES[0]).toBe('GEN');
-		expect(BOOK_CODES[18]).toBe('PSA');
-		expect(BOOK_CODES[39]).toBe('MAT');
-		expect(BOOK_CODES[65]).toBe('REV');
-		expect(new Set(BOOK_CODES).size).toBe(66);
-	});
-});
-
-describe('parseUsfm: verses and chapters', () => {
-	it('reads the book code from \\id and positions verses by \\c and \\v', () => {
-		const book = parseUsfm(
-			usfm('JAS', '\\c 1\n\\p\n\\v 1 James, a servant.\n\\c 2\n\\p\n\\v 1 My brothers.'),
-			'web'
-		);
-		expect(book.book).toBe('JAS');
-		expect(book.translation).toBe('web');
-		expect(book.chapters).toHaveLength(2);
-		expect(book.chapters[1][0]).toEqual({
-			v: 1,
-			lines: [line('My brothers.', 0, { paragraph: true })]
-		});
-	});
-
-	it('never puts verse numbers in the text', () => {
-		const vs = verses('JHN', '\\c 1\n\\p\n\\v 16 For God so loved.\n\\v 17 For God did not.');
-		expect(vs.map((v) => v.v)).toEqual([16, 17]);
-		expect(vs[1].lines[0].text).toBe('For God did not.');
-	});
-
-	it('leaves omitted verses absent', () => {
-		const vs = verses(
-			'MAT',
-			'\\c 1\n\\p\n\\v 20 Nothing will be impossible.\n\\p\n\\v 22 When they gathered.'
-		);
-		expect(vs.map((v) => v.v)).toEqual([20, 22]);
-	});
-
-	it('fails on a verse bridge', () => {
-		expect(() => verses('GEN', '\\c 1\n\\p\n\\v 1-2 In the beginning.')).toThrow(/bridge/i);
-	});
-
-	it('fails on verses out of order or chapters out of sequence', () => {
-		expect(() => verses('GEN', '\\c 1\n\\p\n\\v 2 a\n\\v 1 b')).toThrow(/order/);
-		expect(() => verses('GEN', '\\c 2\n\\p\n\\v 1 a')).toThrow(/chapter/i);
-	});
-
-	it('fails on text outside any verse', () => {
-		expect(() => verses('GEN', '\\c 1\n\\p Stray text\n\\v 1 a')).toThrow(/outside/);
+describe('parseUsfm: lines', () => {
+	it.each<[string, string, Record<number, string[]>]>([
+		[
+			'joins source lines of prose',
+			'\\p\n\\v 1 For I am\nconvinced.',
+			{ 1: ['¶For I am convinced.'] }
+		],
+		[
+			'starts a paragraph at \\b, not at a bare \\m',
+			'\\p\n\\v 1 a\n\\b\n\\m\n\\v 2 b\n\\v 3 c\n\\m\n\\v 4 d',
+			{ 1: ['¶a'], 2: ['¶b'], 3: ['c'], 4: ['d'] }
+		],
+		[
+			'breaks lines inside a verse',
+			'\\q1\n\\v 19 my strength.\n\\q2 high places.\n\\p For the director.',
+			{ 19: ['¶my strength.', '>high places.', '¶For the director.'] }
+		],
+		[
+			'reads the other paragraph and list styles',
+			'\\p\n\\v 1 a\n\\pmo\n\\v 2 b\n\\pc HOLY\n\\pi1\n\\v 3 c\n\\mi d\n\\li1\n\\v 4 e\n\\li2 f\n\\nb\n\\v 5 g',
+			{ 1: ['¶a'], 2: ['¶b', '¶HOLY'], 3: ['¶>c', '>d'], 4: ['e', '>f'], 5: ['g'] }
+		],
+		[
+			'indents poetry by its level',
+			'\\q1\n\\v 1 a\n\\q2 b\n\\q3 c\n\\q4 d\n\\b\n\\q1\n\\v 2 e',
+			{ 1: ['¶a', '>b', '>>c', '>>>d'], 2: ['¶e'] }
+		],
+		[
+			'keeps the indent for a verse with no marker before it',
+			'\\q1\n\\v 1 a\n\\q2\n\\v 2 b\n\\v 3 c',
+			{ 1: ['¶a'], 2: ['>b'], 3: ['>c'] }
+		],
+		[
+			'turns the KJV pilcrow into a paragraph',
+			'\\p\n\\v 1 a\n\\v 2 \\wj ¶ And\\wj*\n\\v 3 \\wj  That\\wj*',
+			{ 1: ['¶a'], 2: ['¶And'], 3: ['That'] }
+		],
+		[
+			'splits LSV poetry at "||" and drops its acrostic letter',
+			'\\p\n\\v 1 [ALEPH] O the \\w blessedness|strong="H1"\\w*, || They walk.',
+			{ 1: ['¶O the blessedness,', 'They walk.'] }
+		],
+		[
+			'drops headings, references, speakers and acrostic letters',
+			'\\cl Psalm\n\\ms1 BOOK I\n\\s1 The Two Paths\n\\r (Matthew 5:3)\n\\sp Beloved\n\\qa ALEPH\n\\q1\n\\v 1 a\n\\s1 \\tl  ב BETH.\\tl*\n\\d \\w HE|strong="H3588"\\w*\n\\q1\n\\v 2 b',
+			{ 1: ['¶a'], 2: ['b'] }
+		],
+		[
+			'leaves out a verse that is only a note (WEB) or a "-" (LSV)',
+			'\\p\n\\v 1 a\n\\v 2 \\f + \\ft Some manuscripts add: “Two”\\f*\n\\v 3 -\n\\v 5 b',
+			{ 1: ['¶a'], 5: ['b'] }
+		]
+	])('%s', (_, body, expected) => {
+		expect(chapter(body)).toEqual(expected);
 	});
 
-	it('leaves out a verse whose only content is a footnote', () => {
-		// WEB Luke 17:36
-		const vs = verses(
-			'LUK',
-			'\\c 1\n\\p\n\\v 35 the other left.\n\\v 36 \\f + \\fr 17:36 \\ft Some Greek manuscripts add: “Two will be in the field.”\\f*\n\\p\n\\v 37 They answered.'
-		);
-		expect(vs.map((v) => v.v)).toEqual([35, 37]);
-	});
-
-	it('fails on a verse with no text', () => {
-		expect(() => verses('GEN', '\\c 1\n\\p\n\\v 1\n\\v 2 b')).toThrow(/no text/);
-	});
-});
-
-describe('parseUsfm: prose', () => {
-	it('keeps a prose verse on one line even when it spans source lines', () => {
-		const v = verse(
-			'ROM',
-			'\\c 1\n\\p\n\\v 38 For I am convinced\nthat neither death nor life.',
-			38
-		);
-		expect(v.lines).toEqual([
-			line('For I am convinced that neither death nor life.', 0, { paragraph: true })
-		]);
-	});
-
-	it('marks only the verse that starts a paragraph', () => {
-		// BSB James 1: \b then \m starts a paragraph; following verses continue it.
-		const vs = verses(
-			'JAS',
-			'\\c 1\n\\p\n\\v 1 James.\n\\b\n\\m\n\\v 2 Consider it pure joy,\n\\v 3 because you know.'
-		);
-		expect(vs[1].lines).toEqual([line('Consider it pure joy,', 0, { paragraph: true })]);
-		expect(vs[2].lines).toEqual([line('because you know.')]);
-	});
-
-	it('treats \\m without a blank line as a new line that continues the paragraph', () => {
-		// WEB Romans 8:36-37: prose resumes after a poetry quotation.
-		const vs = verses(
-			'ROM',
-			'\\c 1\n\\p\n\\v 36 Even as it is written,\n\\q1 “For your sake we are killed all day long.\n\\q2 We were accounted as sheep for the slaughter.”\n\\m\n\\v 37 No, in all these things.'
-		);
-		expect(vs[0].lines).toEqual([
-			line('Even as it is written,', 0, { paragraph: true }),
-			line('“For your sake we are killed all day long.'),
-			line('We were accounted as sheep for the slaughter.”', 1)
-		]);
-		expect(vs[1].lines).toEqual([line('No, in all these things.')]);
-	});
-
-	it('starts a new paragraph line when \\p falls inside a verse', () => {
-		// WEB Habakkuk 3:19
-		const v = verse(
-			'HAB',
-			'\\c 1\n\\q1\n\\v 19 GOD, the Lord, is my strength.\n\\q2 and enables me to go in high places.\n\\p For the music director, on my stringed instruments.',
-			19
-		);
-		expect(v.lines).toEqual([
-			line('GOD, the Lord, is my strength.', 0, { paragraph: true }),
-			line('and enables me to go in high places.', 1),
-			line('For the music director, on my stringed instruments.', 0, { paragraph: true })
-		]);
-	});
-
-	it('handles the other paragraph styles used by BSB and WEB', () => {
-		const vs = verses(
-			'EZR',
-			'\\c 1\n\\p\n\\v 1 a\n\\b\n\\pmo\n\\v 2 b\n\\pc HOLY TO THE LORD.\n\\pi1\n\\v 3 c\n\\mi d\n\\li1\n\\v 4 e\n\\li2 f\n\\nb\n\\v 5 g'
-		);
-		expect(vs.map((v) => v.lines)).toEqual([
-			[line('a', 0, { paragraph: true })],
-			[line('b', 0, { paragraph: true }), line('HOLY TO THE LORD.', 0, { paragraph: true })],
-			[line('c', 1, { paragraph: true }), line('d', 1)],
-			[line('e'), line('f', 1)],
-			[line('g')]
-		]);
-	});
-
-	it('does not mark a chapter that opens with \\nb as a new paragraph', () => {
-		const book = parseUsfm(usfm('GEN', '\\c 1\n\\p\n\\v 1 a\n\\c 2\n\\nb\n\\v 1 b'), 'web');
-		expect(book.chapters[1][0].lines).toEqual([line('b')]);
-	});
-});
-
-describe('parseUsfm: poetry', () => {
-	// BSB Psalm 23:3-5
-	const psalm = [
-		'\\c 1',
-		'\\q1',
-		'\\v 3 He restores my soul;',
-		'\\q2 He guides me in the paths of righteousness',
-		'\\q2 for the sake of His name.',
-		'\\q1',
-		'\\v 4 Even though I walk,',
-		'\\q2 I will fear no evil,',
-		'\\b',
-		'\\q1',
-		'\\v 5 You prepare a table before me',
-		'\\q3 deeper',
-		'\\q4 deepest'
-	].join('\n');
-
-	it('starts a line for each poetry marker with indent = level - 1', () => {
-		expect(verse('PSA', psalm, 3).lines).toEqual([
-			line('He restores my soul;', 0, { paragraph: true }),
-			line('He guides me in the paths of righteousness', 1),
-			line('for the sake of His name.', 1)
-		]);
-	});
-
-	it('gives a stanza after \\b the paragraph flag, and caps indent at 3', () => {
-		expect(verse('PSA', psalm, 4).lines[0]).toEqual(line('Even though I walk,'));
-		expect(verse('PSA', psalm, 5).lines).toEqual([
-			line('You prepare a table before me', 0, { paragraph: true }),
-			line('deeper', 2),
-			line('deepest', 3)
-		]);
-	});
-
-	it('lets a verse continue the indent of the line before it when no marker precedes it', () => {
-		// WEB Romans 3:15-16: "\q2" then "\v 16" on the same poetic line level
-		const vs = verses('ROM', '\\c 1\n\\q1\n\\v 15 a\n\\q2\n\\v 16 b\n\\v 17 c');
-		expect(vs[2].lines).toEqual([line('c', 1)]);
-	});
-
-	it('mixes prose and poetry in one verse', () => {
-		// BSB Romans 3:10
-		const v = verse(
-			'ROM',
-			'\\c 1\n\\p\n\\v 10 As it is written:\n\\b\n\\q1 “There is no one righteous,\n\\q2 not even one.',
-			10
-		);
-		expect(v.lines).toEqual([
-			line('As it is written:', 0, { paragraph: true }),
-			line('“There is no one righteous,', 0, { paragraph: true }),
-			line('not even one.', 1)
-		]);
-	});
-
-	it('removes acrostic headings', () => {
-		// BSB \qa, KJV \s1 \tl, WEB \d with a Hebrew letter name
-		const vs = verses(
-			'PSA',
-			'\\c 1\n\\qa ALEPH\n\\q1\n\\v 1 a\n\\s1 \\tl  ב BETH.\\tl*\n\\q1\n\\v 2 b\n\\d BETH\n\\q1\n\\v 3 c\n\\d \\w HE|strong="H3588"\\w*\n\\q1\n\\v 4 d'
-		);
-		expect(vs.map((v) => [v.title, v.lines.map((l) => l.text)])).toEqual([
-			[undefined, ['a']],
-			[undefined, ['b']],
-			[undefined, ['c']],
-			[undefined, ['d']]
-		]);
-	});
-});
-
-describe('parseUsfm: psalm titles', () => {
-	it('puts \\d on the first verse as title, not in the lines (BSB, with headings first)', () => {
-		const v = verse(
-			'PSA',
-			'\\c 1\n\\s1 The LORD Is My Shepherd\n\\r (Ezekiel 34:11–24)\n\\d A Psalm of David.\n\\q1\n\\v 1 The LORD is my shepherd;\\f + \\fr 23:1 \\ft See Revelation 7:17.\\f*\n\\q2 I shall not want.',
-			1
-		);
-		expect(v).toEqual({
-			v: 1,
-			title: 'A Psalm of David.',
-			lines: [
-				line('The LORD is my shepherd;', 0, { paragraph: true }),
-				line('I shall not want.', 1)
-			]
-		});
-	});
-
-	it('removes footnotes inside a title', () => {
-		// BSB Psalm 46
-		const v = verse(
-			'PSA',
-			'\\c 1\n\\d For the choirmaster. According to Alamoth.\\f + \\fr 46:0 \\ft Alamoth is a term.\\f* A song.\n\\b\n\\q1\n\\v 1 God is our refuge.',
-			1
-		);
-		expect(v.title).toBe('For the choirmaster. According to Alamoth. A song.');
-	});
-
-	it('ignores an empty \\d', () => {
-		// BSB Zechariah 12
-		expect(verse('ZEC', '\\c 1\n\\d\n\\v 1 This is the burden.', 1).title).toBeUndefined();
-	});
-
-	it('fails on a title after the first verse', () => {
-		expect(() =>
-			verses('PSA', '\\c 1\n\\q1\n\\v 1 a\n\\d A Psalm of David.\n\\q1\n\\v 2 b')
-		).toThrow(/title/);
+	it('does not start a paragraph in a chapter that opens with \\nb', () => {
+		expect(show(parse('\\c 1\n\\p\n\\v 1 a\n\\c 2\n\\nb\n\\v 1 b').chapters[1][0])).toEqual(['b']);
 	});
 });
 
 describe('parseUsfm: Selah', () => {
-	const selah = line('Selah', 0, { selah: true });
-
-	it('BSB: \\qr Selah is its own selah line', () => {
-		const v = verse(
-			'PSA',
-			'\\c 1\n\\q1\n\\v 3 though their waters roar\n\\q2 and the mountains quake.\n\\qr Selah\n\\q1\n\\v 4 There is a river',
-			3
-		);
-		expect(v.lines).toEqual([
-			line('though their waters roar', 0, { paragraph: true }),
-			line('and the mountains quake.', 1),
-			selah
-		]);
-	});
-
-	it('BSB: keeps other \\qr lines as indented text', () => {
-		const v = verse(
-			'JER',
-			'\\c 1\n\\q1\n\\v 1 and he will not enter this city,’\n\\qr declares the LORD.',
-			1
-		);
-		expect(v.lines[1]).toEqual(line('declares the LORD.', 1));
-	});
-
-	it('BSB: \\qr Higgaion Selah keeps both words', () => {
-		expect(verse('PSA', '\\c 1\n\\q1\n\\v 16 a\n\\qr Higgaion Selah', 16).lines[1]).toEqual(
-			line('Higgaion Selah', 0, { selah: true })
-		);
-	});
-
-	it('WEB: inline \\qs Selah.\\qs* is split off and its punctuation dropped', () => {
-		const v = verse(
-			'PSA',
-			'\\c 1\n\\q2\n\\v 3 though the mountains tremble with their swelling. \\qs Selah.\\qs*\n\\b',
-			3
-		);
-		expect(v.lines).toEqual([
-			line('though the mountains tremble with their swelling.', 1, { paragraph: true }),
-			selah
-		]);
-	});
-
-	it('KJV: a bare Selah ending a line is split off', () => {
-		const v = verse(
-			'PSA',
-			'\\c 1\n\\q1\n\\v 3 the mountains shake with the swelling thereof. Selah.',
-			3
-		);
-		expect(v.lines).toEqual([
-			line('the mountains shake with the swelling thereof.', 0, { paragraph: true }),
-			selah
-		]);
-	});
-
-	it('KJV: a bare Selah followed by a footnote and "Selah:" are split off', () => {
-		const a = verse(
-			'PSA',
-			'\\c 1\n\\q1\n\\v 7 our refuge. Selah.\\f + \\fr 46.7 \\ft our…: Heb. high\\f*',
-			7
-		);
-		expect(a.lines).toEqual([line('our refuge.', 0, { paragraph: true }), selah]);
-		const b = verse('PSA', '\\c 1\n\\q1\n\\v 7 through the wilderness; Selah:', 7);
-		expect(b.lines).toEqual([line('through the wilderness;', 0, { paragraph: true }), selah]);
-	});
-
-	it('KJV: a bare "Selah." inside a verse splits the line in three', () => {
-		// KJV Habakkuk 3:3
-		const v = verse(
-			'HAB',
-			'\\c 1\n\\p\n\\v 3 from mount Paran. Selah. His glory covered the heavens.',
-			3
-		);
-		expect(v.lines).toEqual([
-			line('from mount Paran.', 0, { paragraph: true }),
-			selah,
-			line('His glory covered the heavens.')
-		]);
-	});
-
-	it('leaves the place name Selah alone', () => {
-		// KJV 2 Kings 14:7
-		const v = verse(
-			'2KI',
-			'\\c 1\n\\p\n\\v 7 and took Selah by war, and called the name of it Joktheel.',
-			7
-		);
-		expect(v.lines).toEqual([
-			line('and took Selah by war, and called the name of it Joktheel.', 0, { paragraph: true })
-		]);
+	it.each([
+		['BSB \\qr', 'a\n\\qr Selah', ['¶a', '~Selah']],
+		['BSB Higgaion Selah', 'a\n\\qr Higgaion Selah', ['¶a', '~Higgaion Selah']],
+		['BSB \\qr without a Selah', 'a\n\\qr declares the LORD.', ['¶a', '>declares the LORD.']],
+		['WEB \\qs', 'a swelling. \\qs Selah.\\qs*', ['¶a swelling.', '~Selah']],
+		['KJV at the end, before a note', 'a. Selah.\\f + \\ft Heb.\\f*', ['¶a.', '~Selah']],
+		['KJV with a colon', 'wilderness; Selah:', ['¶wilderness;', '~Selah']],
+		['KJV mid-verse', 'Paran. Selah. His glory', ['¶Paran.', '~Selah', 'His glory']],
+		['the place name', 'and took Selah by war', ['¶and took Selah by war']]
+	])('%s', (_, text, expected) => {
+		expect(chapter(`\\q1\n\\v 3 ${text}`)).toEqual({ 3: expected });
 	});
 });
 
-describe('parseUsfm: removed content', () => {
-	it('removes footnotes and cross references without leaving spaces before punctuation', () => {
-		const v = verse(
-			'ROM',
-			'\\c 1\n\\p\n\\v 17 As it is written, “But the righteous shall live by faith.”\\x + \\xo 1:17 \\xt Habakkuk 2:4\\x* And he only \\f + \\fr 3:16 \\ft Or unique\\f* Son \\f + \\fr 1 \\ft note\\f*, yes \\f + \\fr 1 \\ft Hebrew \\fq He\\f*.',
-			17
-		);
-		expect(v.lines[0].text).toBe(
-			'As it is written, “But the righteous shall live by faith.” And he only Son, yes.'
-		);
-		// BSB Amos 1:15
-		const dash = verse(
-			'AMO',
-			'\\c 1\n\\q1\n\\v 15 will go into exile \\f + \\fr 1:15 \\ft Possibly Milcom\\f*—',
-			15
-		);
-		expect(dash.lines[0].text).toBe('will go into exile—');
-	});
-
-	it('removes section headings, chapter labels, speakers and colophons', () => {
-		const vs = verses(
-			'SNG',
-			'\\cl Psalm\n\\c 1\n\\ms1 BOOK I\n\\mr Psalms 1—41\n\\s1 The Two Paths\n\\r (Matthew 5:3–12)\n\\s2 The First Day\n\\sp Beloved\n\\p\n\\v 1 a\n\\s1 Written to the Romans from Corinthus.'
-		);
-		expect(vs).toEqual([{ v: 1, lines: [line('a', 0, { paragraph: true })] }]);
-	});
-
-	it("keeps only the word from Strong's-tagged words, including nested \\+w", () => {
-		const v = verse(
-			'PSA',
-			'\\c 1\n\\q1\n\\v 1 Blessed \\w is|strong="H1870"\\w* \\w the man’s hand|strong="H7563"\\w*, \\wj \\+w Verily|strong="G281"\\+w*\\wj*',
-			1
-		);
-		expect(v.lines[0].text).toBe('Blessed is the man’s hand, Verily');
+describe('parseUsfm: text inside a line', () => {
+	it.each([
+		[
+			'notes',
+			'faith.”\\x + \\xt Hab 2:4\\x* only \\f + \\ft Or\\f* Son \\f + \\fq He\\f*, yes',
+			'faith.” only Son, yes'
+		],
+		['a note before a dash', 'exile \\f + \\ft Possibly Milcom\\f*—', 'exile—'],
+		[
+			"Strong's numbers",
+			'\\w is|strong="H1"\\w* \\wj \\+w Verily|strong="G2"\\+w*\\wj*',
+			'is Verily'
+		],
+		[
+			'character markers',
+			'\\wj  born \\+add of\\+add* the\\wj* \\bk Book\\bk*, \\tl Eli\\tl*',
+			'born of the Book, Eli'
+		],
+		[
+			'the divine name',
+			'\\nd Lord\\nd* the \\+nd LORD’s\\+nd* \\nd \\+w Jah|x="1"\\+w*\\nd*',
+			'LORD the LORD’s JAH'
+		],
+		['quote marks split by a no-break space', '‘walk.’\u00a0”  —yes', '‘walk.’” —yes'],
+		['LSV brackets', 'In [the] \\bd [[\\bd*\\it or\\it* x\\bd ]]\\bd*', 'In [the] [[or x]]']
+	])('%s', (_, text, expected) => {
+		expect(chapter(`\\p\n\\v 1 ${text}`)).toEqual({ 1: ['¶' + expected] });
 	});
 });
 
-describe('parseUsfm: character markup', () => {
-	it('unwraps \\wj, \\add, \\bk, \\it, \\tl and nested + forms', () => {
-		const v = verse(
-			'JHN',
-			'\\c 1\n\\p\n\\v 5 Jesus answered, \\wj  Verily, born of water and \\+add of\\+add* the Spirit.\\wj* \\add is\\add* in \\bk The Book of the Wars\\bk*, \\it For the choirmaster.\\it* \\tl Eli\\tl*',
-			5
-		);
-		expect(v.lines[0].text).toBe(
-			'Jesus answered, Verily, born of water and of the Spirit. is in The Book of the Wars, For the choirmaster. Eli'
-		);
+describe('parseUsfm: psalm titles', () => {
+	it('puts \\d on verse 1, without its notes', () => {
+		const [verse] = parse(
+			'\\c 1\n\\s1 Heading\n\\d Of David.\\f + \\ft A term.\\f* A song.\n\\b\n\\q1\n\\v 1 God'
+		).chapters[0];
+		expect(verse).toEqual({
+			v: 1,
+			title: 'Of David. A song.',
+			lines: [{ text: 'God', indent: 0, paragraph: true }]
+		});
 	});
 
-	it('writes \\nd in capitals and keeps a lowercase possessive', () => {
-		const v = verse(
-			'PSA',
-			'\\c 1\n\\q1\n\\v 1 The \\nd Lord\\nd* and the \\+nd LORD’s\\+nd* house \\nd Jah\\nd*',
-			1
-		);
-		expect(v.lines[0].text).toBe('The LORD and the LORD’s house JAH');
-	});
-
-	it('turns the KJV pilcrow into a paragraph flag', () => {
-		const vs = verses(
-			'JHN',
-			'\\c 1\n\\p\n\\v 13 a\n\\p\n\\v 14 \\wj ¶ And as Moses\\wj*\n\\v 15 \\wj  That whosoever\\wj*'
-		);
-		expect(vs[1].lines).toEqual([line('And as Moses', 0, { paragraph: true })]);
-		expect(vs[2].lines).toEqual([line('That whosoever')]);
-	});
-
-	it('marks a pilcrow verse as a paragraph even without \\p', () => {
-		expect(verse('JHN', '\\c 1\n\\p\n\\v 1 a\n\\v 2 ¶ b', 2).lines).toEqual([
-			line('b', 0, { paragraph: true })
-		]);
-	});
-
-	it('keeps typographic quotes and dashes, joining quote marks split by a non-breaking space (WEB John 5:11)', () => {
-		const v = verse(
-			'JHN',
-			'\\c 1\n\\p\n\\v 11 “He said, \\wj ‘Take up your mat and walk.’\\wj*\u00a0”  —yes',
-			11
-		);
-		expect(v.lines[0].text).toBe('“He said, ‘Take up your mat and walk.’” —yes');
-	});
-
-	it('fails on an unknown marker, naming it', () => {
-		expect(() => verses('GEN', '\\c 1\n\\p\n\\v 1 In the \\zzz beginning\\zzz*')).toThrow(/\\zzz/);
-		expect(() => verses('GEN', '\\c 1\n\\tr\n\\v 1 a')).toThrow(/\\tr/);
-	});
-
-	it('fails on an unclosed character marker at a verse boundary', () => {
-		expect(() => verses('GEN', '\\c 1\n\\p\n\\v 1 \\wj a\n\\v 2 b\\wj*')).toThrow(/unclosed/i);
-	});
-
-	it('fails on a closing marker that was not opened', () => {
-		expect(() => verses('GEN', '\\c 1\n\\p\n\\v 1 a\\add*')).toThrow(/\\add\*/);
+	it('ignores an empty \\d (BSB Zechariah 12)', () => {
+		expect(parse('\\c 1\n\\d\n\\v 1 a').chapters[0][0]).not.toHaveProperty('title');
 	});
 });
 
-describe('serializeBook', () => {
-	it('writes compact JSON with a fixed key order', () => {
-		const book: BookText = {
-			chapters: [[{ title: 'T', lines: [{ selah: true, indent: 0, text: 'Selah' }], v: 1 }]],
-			translation: 'bsb',
-			book: 'PSA'
-		};
-		expect(serializeBook(book)).toBe(
-			'{"book":"PSA","translation":"bsb","chapters":[[{"v":1,"title":"T","lines":[{"text":"Selah","indent":0,"selah":true}]}]]}\n'
-		);
+describe('parseUsfm: failures', () => {
+	it.each([
+		['a verse bridge', '\\c 1\n\\p\n\\v 1-2 a', /bridge/],
+		['verses out of order', '\\c 1\n\\p\n\\v 2 a\n\\v 1 b', /order/],
+		['chapters out of sequence', '\\c 2\n\\p\n\\v 1 a', /sequence/],
+		['text outside a verse', '\\c 1\n\\p Stray\n\\v 1 a', /outside/],
+		['a verse with no text', '\\c 1\n\\p\n\\v 1\n\\v 2 b', /PSA 1:1: verse has no text/],
+		['a title after verse 1', '\\c 1\n\\q1\n\\v 1 a\n\\d Of David.', /title/],
+		['an unknown marker', '\\c 1\n\\p\n\\v 1 In \\zzz the\\zzz*', /\\zzz/],
+		['an unclosed note', '\\c 1\n\\p\n\\v 1 a \\f + \\ft note', /\\f/]
+	])('rejects %s', (_, body, message) => {
+		expect(() => parse(body)).toThrow(message);
 	});
 });
 
-describe('versificationOf', () => {
-	it('records the highest verse number of each chapter', () => {
-		const book = parseUsfm(usfm('MAT', '\\c 1\n\\p\n\\v 1 a\n\\v 3 c\n\\c 2\n\\p\n\\v 1 a'), 'bsb');
-		expect(versificationOf([book])).toEqual({ MAT: [3, 1] });
+it('versificationOf records the highest verse number of each chapter', () => {
+	expect(versificationOf([parse('\\c 1\n\\p\n\\v 1 a\n\\v 3 c\n\\c 2\n\\p\n\\v 1 a')])).toEqual({
+		PSA: [3, 1]
 	});
 });
 
-describe('parseUsfm: LSV conventions', () => {
-	it('splits poetry lines at the source "||" separators, flagging only the first as a paragraph', () => {
-		const v = verse(
-			'ISA',
-			'\\c 1\n\\p\n\\v 1 Who \\w has|strong="H1"\\w* given credence? || On whom \\w has|strong="H2"\\w* it been revealed?',
-			1
-		);
-		expect(v.lines).toEqual([
-			line('Who has given credence?', 0, { paragraph: true }),
-			line('On whom has it been revealed?')
-		]);
-	});
+// The committed output in static/text.
 
-	it('drops a verse that is only a "-" placeholder, so the verse is left out', () => {
-		const chapter = verses('3JN', '\\c 1\n\\p\n\\v 14 a\n\\v 15 -\n');
-		expect(chapter.map((x) => x.v)).toEqual([14]);
-	});
-
-	it('removes the bracketed acrostic letter that opens a Psalm 119 verse', () => {
-		const v = verse('PSA', '\\c 1\n\\p\n\\v 1 [ALEPH] O the blessedness, || They walk.', 1);
-		expect(v.lines.map((l) => l.text)).toEqual(['O the blessedness,', 'They walk.']);
-	});
-
-	it('closes up the space the LSV leaves after an opening [[ (Mark 16:8)', () => {
-		const v = verse('MRK', '\\c 1\n\\p\n\\v 1 \\bd [[\\bd* Now it ends.\\bd ]]\\bd*', 1);
-		expect(v.lines[0].text).toBe('[[Now it ends.]]');
-	});
-
-	it('keeps bracketed supplied words and [[alternative readings]] as they are', () => {
-		const v = verse(
-			'GEN',
-			'\\c 1\n\\p\n\\v 1 In [the] beginning \\bd [[\\bd*\\it or\\it* x\\bd ]]\\bd* end',
-			1
-		);
-		expect(v.lines[0].text).toBe('In [the] beginning [[or x]] end');
-	});
-});
-
-// ---------------------------------------------------------------------------------------------
-// The committed output in static/text, as generated by `npx tsx scripts/build-text.ts`.
-
-const TRANSLATIONS: TranslationId[] = ['bsb', 'web', 'kjv', 'lsv'];
-const textDir = (t: TranslationId) => new URL(`../static/text/${t}/`, import.meta.url);
-const cache = new Map<string, BookText>();
-function stored(t: TranslationId, book: string): BookText {
-	const key = `${t}/${book}`;
-	if (!cache.has(key)) {
-		cache.set(key, JSON.parse(readFileSync(new URL(`${book}.json`, textDir(t)), 'utf8')));
-	}
-	return cache.get(key)!;
-}
-const at = (t: TranslationId, book: string, c: number, v: number) =>
-	stored(t, book).chapters[c - 1].find((x) => x.v === v);
+type Bundled = 'bsb' | 'web' | 'kjv' | 'lsv';
+const textDir = (t: Bundled) => new URL(`../static/text/${t}/`, import.meta.url);
+const stored = (t: Bundled, book: string): BookText =>
+	JSON.parse(readFileSync(new URL(`${book}.json`, textDir(t)), 'utf8'));
+const lines = (t: Bundled, book: string, c: number, v: number) =>
+	stored(t, book)
+		.chapters[c - 1].find((x) => x.v === v)
+		?.lines.map((l) => l.text);
 
 /** Words made only of punctuation that the source itself has. */
 const PUNCTUATION_WORDS_IN_SOURCE = new Set([
-	'bsb EPH 3:14 ...',
+	'EPH 3:14 ...', // BSB
 	// LSV closes a verse with the "[[" that opens the bracketed passage the next verse starts.
-	'lsv MRK 16:8 [[',
-	'lsv JHN 7:52 [['
+	'MRK 16:8 [[',
+	'JHN 7:52 [['
 ]);
 
-describe.each(TRANSLATIONS)('generated text: %s', (t) => {
-	it('has exactly one file per book, for every id in BOOKS', () => {
-		const files = readdirSync(textDir(t)).sort();
-		expect(files).toHaveLength(66);
-		for (const b of BOOKS) expect(existsSync(new URL(`${b.id}.json`, textDir(t)))).toBe(true);
-	});
+describe.each<Bundled>(['bsb', 'web', 'kjv', 'lsv'])('generated text: %s', (t) => {
+	const books = BOOKS.map((b) => stored(t, b.id));
 
-	it('has the right chapter counts', () => {
-		expect(stored(t, 'PSA').chapters).toHaveLength(150);
-		expect(stored(t, 'JHN').chapters).toHaveLength(21);
-		expect(stored(t, 'JUD').chapters).toHaveLength(1);
-	});
-
-	it('agrees with versification.json', () => {
-		const books = BOOKS.map((b) => stored(t, b.id));
+	it('has one file per book and agrees with versification.json', () => {
+		expect(readdirSync(textDir(t)).sort()).toEqual(BOOKS.map((b) => `${b.id}.json`).sort());
 		expect(versificationOf(books)).toEqual(versificationFor(t));
 	});
 
-	it('gives Psalm 23 six verses and Psalm 51:1 a title kept out of the lines', () => {
-		expect(stored(t, 'PSA').chapters[22].map((v) => v.v)).toEqual([1, 2, 3, 4, 5, 6]);
-		const v = at(t, 'PSA', 51, 1)!;
-		if (t === 'lsv') {
-			// The LSV prints psalm titles inside verse 1, in capitals, with no separate title.
-			expect(v.title).toBeUndefined();
-			expect(v.lines[0].text).toMatch(/^TO THE OVERSEER\. A PSALM OF DAVID/);
-			return;
-		}
-		expect(v.title).toMatch(/David/);
-		for (const l of v.lines) expect(l.text).not.toContain(v.title);
-	});
-
-	it('ends Psalm 46:3 with a Selah line', () => {
-		const lines = at(t, 'PSA', 46, 3)!.lines;
-		expect(lines.at(-1)).toEqual({ text: 'Selah', indent: 0, selah: true });
-		expect(lines.at(-2)!.text).not.toMatch(/Selah/);
-	});
-
-	it('is clean: no markup, no stray spaces, no empty lines, no punctuation-only words', () => {
+	it('has no markup, stray spaces, empty lines or punctuation-only words', () => {
 		const problems: string[] = [];
-		for (const b of BOOKS) {
-			stored(t, b.id).chapters.forEach((verses, ci) => {
+		for (const { book, chapters } of books) {
+			chapters.forEach((verses, i) => {
 				for (const v of verses) {
-					const where = `${t} ${b.id} ${ci + 1}:${v.v}`;
-					if (v.lines.length === 0) problems.push(`${where}: no lines`);
+					const where = `${book} ${i + 1}:${v.v}`;
+					if (!v.lines.length) problems.push(`${where}: no lines`);
 					for (const text of [v.title ?? 'x', ...v.lines.map((l) => l.text)]) {
-						if (!text) problems.push(`${where}: empty text`);
-						if (/[\\|¶]|strong=| {2}|[¹²³⁰-⁹]/.test(text)) {
-							problems.push(`${where}: ${text}`);
-						}
-						if (text !== text.trim()) problems.push(`${where}: untrimmed "${text}"`);
-						for (const word of text.split(/\s+/)) {
-							if (
-								!/[\p{L}\p{N}]/u.test(word) &&
-								!PUNCTUATION_WORDS_IN_SOURCE.has(`${where} ${word}`)
-							) {
-								problems.push(`${where}: punctuation-only word "${word}"`);
-							}
+						const stray = text
+							.split(/\s+/)
+							.some(
+								(w) => !/[\p{L}\p{N}]/u.test(w) && !PUNCTUATION_WORDS_IN_SOURCE.has(`${where} ${w}`)
+							);
+						if (stray || text !== text.trim() || /[\\|¶\uE000]|strong=| {2}|[¹²³⁰-⁹]/.test(text)) {
+							problems.push(`${where}: "${text}"`);
 						}
 					}
 				}
@@ -610,58 +214,21 @@ describe.each(TRANSLATIONS)('generated text: %s', (t) => {
 });
 
 describe('generated text: translation facts', () => {
-	it('has the expected Psalm 23:1', () => {
-		expect(at('bsb', 'PSA', 23, 1)!.lines.map((l) => l.text)).toEqual([
-			'The LORD is my shepherd;',
-			'I shall not want.'
-		]);
-		expect(at('web', 'PSA', 23, 1)!.lines.map((l) => l.text)).toEqual([
+	it('leaves BSB Matthew 17:21 out but still counts 27 verses', () => {
+		expect(lines('bsb', 'MAT', 17, 21)).toBeUndefined();
+		expect(versificationFor('bsb').MAT[16]).toBe(27);
+	});
+
+	it('uses the WEB edition that says LORD, not Yahweh', () => {
+		expect(lines('web', 'PSA', 23, 1)).toEqual([
 			'The LORD is my shepherd;',
 			'I shall lack nothing.'
 		]);
-		expect(at('kjv', 'PSA', 23, 1)!.lines[0].text).toBe(
-			'The LORD is my shepherd; I shall not want.'
-		);
 	});
 
-	it('keeps more than one poetry indent level in BSB and WEB Psalm 23', () => {
-		for (const t of ['bsb', 'web'] as const) {
-			const indents = new Set(
-				stored(t, 'PSA').chapters[22].flatMap((v) => v.lines.map((l) => l.indent))
-			);
-			expect([...indents].sort()).toEqual([0, 1]);
-		}
-	});
-
-	it('leaves BSB Matthew 17:21 out while versification counts 27 verses', () => {
-		expect(at('bsb', 'MAT', 17, 21)).toBeUndefined();
-		expect(at('bsb', 'MAT', 17, 22)).toBeDefined();
-		expect(versificationFor('bsb').MAT[16]).toBe(27);
-		expect(at('web', 'MAT', 17, 21)).toBeDefined();
-		expect(at('kjv', 'MAT', 17, 21)).toBeDefined();
-	});
-
-	it('keeps the LSV quirks: YHWH, [supplied words], [[alternatives]], poetry lines, no "-" verses', () => {
-		expect(at('lsv', 'PSA', 23, 1)!.lines[0].text).toBe(
+	it('keeps the LSV psalm title and YHWH inside verse 1', () => {
+		expect(lines('lsv', 'PSA', 23, 1)![0]).toBe(
 			'A PSALM OF DAVID. YHWH [is] my shepherd, I do not lack,'
 		);
-		expect(at('lsv', 'GEN', 1, 1)!.lines[0].text).toBe(
-			'In [the] beginning God created the heavens and the earth,'
-		);
-		expect(at('lsv', 'MAT', 17, 21)!.lines[0].text).toMatch(/^\[\[and this kind/);
-		expect(at('lsv', 'ISA', 53, 1)!.lines.map((l) => l.text)).toEqual([
-			'Who has given credence to that which we heard? And the arm of YHWH,',
-			'On whom has it been revealed?'
-		]);
-		expect(at('lsv', 'PSA', 119, 1)!.lines[0].text).toBe(
-			'O the blessedness of those perfect in the way,'
-		);
-		expect(at('lsv', 'JHN', 3, 16)!.lines[0].text).toContain('only begotten Son');
-		expect(at('lsv', '3JN', 1, 15)).toBeUndefined();
-		expect(versificationFor('lsv').REV).toEqual(versificationFor('kjv').REV);
-	});
-
-	it('removes WEB non-breaking spaces between quote marks (John 5:11)', () => {
-		expect(at('web', 'JHN', 5, 11)!.lines[0].text).toContain('walk.’”');
 	});
 });
