@@ -3,13 +3,11 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { CATECHISMS } from '#lib/core/catechisms.ts';
 	import { decodeShare, RetiredCatechismError } from '#lib/core/deckdef.ts';
-	import { passageCount } from '#lib/core/editor.ts';
 	import type { DeckDefinition } from '#lib/core/model.ts';
-	import { TRANSLATIONS } from '#lib/core/translations.ts';
 	import { loadDeck, saveDeck } from '#lib/ui/storage.ts';
 	import { button, link, muted, primary } from '#lib/ui/styles.ts';
+	import { describeDeck, message } from '#lib/ui/text.ts';
 
 	let incoming = $state<DeckDefinition | null>(null);
 	let mine = $state<DeckDefinition | null>(null);
@@ -23,7 +21,7 @@
 			mine = loadDeck(incoming.id);
 		} catch (e) {
 			retired = e instanceof RetiredCatechismError;
-			error = e instanceof Error ? e.message : String(e);
+			error = message(e);
 		}
 	});
 
@@ -37,13 +35,7 @@
 		open(def);
 	}
 
-	function describe(def: DeckDefinition): string {
-		const n = passageCount(def);
-		if (def.catechism) {
-			return `${CATECHISMS[def.catechism].short}, ${n} ${n === 1 ? 'question' : 'questions'}`;
-		}
-		return `${TRANSLATIONS[def.translation].short}, ${n} ${n === 1 ? 'passage' : 'passages'}`;
-	}
+	const describe = (def: DeckDefinition) => describeDeck(def).join(', ');
 </script>
 
 <Meta title="Open a shared deck · manna.cards" noindex />

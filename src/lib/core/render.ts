@@ -23,6 +23,7 @@ export function renderLines(lines: Line[], verseNumber?: number): string {
 			if (line.indent) classes.push(`i${line.indent}`);
 			if (line.paragraph && i > 0) classes.push('para');
 			if (line.selah) classes.push('selah');
+			if (line.title) classes.push('title');
 			const marker =
 				i === 0 && verseNumber !== undefined ? `<span class="vn">${verseNumber}</span>` : '';
 			return `<div class="${classes.join(' ')}">${marker}${escapeHtml(line.text)}</div>`;
@@ -30,26 +31,14 @@ export function renderLines(lines: Line[], verseNumber?: number): string {
 		.join('');
 }
 
-/** A psalm title, which stands where the lead-in would be. */
-export function renderTitle(text: string): string {
-	return `<div class="line title">${escapeHtml(text)}</div>`;
-}
-
-/** The first-letter hint, with the same line structure. Selah lines are left out. */
-export function firstLetters(lines: Line[]): string {
-	return renderLines(hintLines(lines));
-}
-
-/** The hint as lines rather than HTML, for the editor's preview. */
+/** The same lines with each word cut to its first letter. Selah lines are left out. */
 export function hintLines(lines: Line[]): Line[] {
 	return lines
 		.filter((line) => !line.selah)
-		.map((line) => ({ ...line, text: hintText(line.text) }));
-}
-
-/** One line of text with each word cut to its first letter. */
-export function hintText(text: string): string {
-	return text.split(/\s+/).filter(Boolean).map(hintWord).join(' ');
+		.map((line) => ({
+			...line,
+			text: line.text.split(/\s+/).filter(Boolean).map(hintWord).join(' ')
+		}));
 }
 
 /**

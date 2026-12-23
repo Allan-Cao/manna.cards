@@ -1,59 +1,49 @@
 /**
- * Splits a verse into the units that cards ask for. Most verses are one unit; only long verses
- * are split, into 2 or 3 parts of at most SOFT_MAX_PART_WORDS where possible, at their strongest
- * punctuation, unless the user saved breaks. A catechism answer is split the same way
- * (splitText): anything made of lines can be.
+ * Splits a verse or catechism answer into the parts that cards ask for: 2 or 3 for a long one, at
+ * its strongest punctuation, unless the user saved breaks.
  *
  * Words are the lines' texts split on whitespace, numbered from 0 across the whole text.
- * Selah lines are not counted, never start a unit, and stay with the unit before them.
+ * Selah lines are not counted, never start a part, and stay with the part before them.
  */
 
-import type { Break, Line, Unit, Verse } from './model.ts';
+import type { Break, Line } from './model.ts';
 
-/** What can be split: a verse, or a catechism answer. */
-export interface Text {
-	lines: Line[];
-}
-
-/** A verse with more words than this is split. About what can be recited from one prompt. */
+/** A text with more words than this is split. About what can be recited from one prompt. */
 export const MAX_WORDS = 30;
-/** A verse is never split into more parts than this, however long it is. */
-export const MAX_PARTS = 3;
-/** Every part of a split verse has at least this many words, so no card asks for a fragment. */
+const MAX_PARTS = 3;
+/** So that no card asks for a fragment. */
 export const MIN_PART_WORDS = 10;
 /**
- * A split whose parts all stay at or under this many words beats any split that has a longer
- * part, even at weaker punctuation: a 10 / 40 split at a period is worse to learn than 25 / 25
- * at a comma. If no split into the usual number of parts stays under it, one more part is
- * tried (within MAX_PARTS); failing that, the strongest split is used anyway.
- * 35 was best on the whole text: lower caps are out of reach more often, so more verses fall
- * back to a long part; higher caps keep more 36-45 word parts.
+ * A split whose parts all stay within this beats any that does not, even at weaker punctuation: a
+ * 10 / 40 split at a period is worse to learn than 25 / 25 at a comma. 35 worked best on the whole
+ * Bible text (scripts/split-report.ts).
  */
 export const SOFT_MAX_PART_WORDS = 35;
 
 interface Word {
 	text: string;
-	/** Index of its line in `verse.lines`. */
+	/** Index of its line. */
 	line: number;
 }
 
-function countedWords(verse: Text): Word[] {
+function countedWords(lines: Line[]): Word[] {
 	const words: Word[] = [];
-	verse.lines.forEach((line, i) => {
+	lines.forEach((line, i) => {
 		if (line.selah) return;
 		for (const text of line.text.split(/\s+/)) if (text) words.push({ text, line: i });
 	});
 	return words;
 }
 
-/** The counted words of a verse or answer; `Break.after` indexes into this. */
-export function verseWords(verse: Text): string[] {
-	return countedWords(verse).map((w) => w.text);
+/** The counted words; `Break.after` indexes into this. */
+export function verseWords(lines: Line[]): string[] {
+	return countedWords(lines).map((w) => w.text);
 }
 
-/** The break the editor saves when the user clicks between word `after` and the next one. */
-export function breakAfter(verse: Text, after: number): Break {
-	return { after, word: verseWords(verse)[after] };
+/** Adds a break after word `after`, or removes the one there. Kept in word order. */
+export function toggleBreak(lines: Line[], breaks: Break[], after: number): Break[] {
+	if (breaks.some((b) => b.after === after)) return breaks.filter((b) => b.after !== after);
+	return [...breaks, { after, word: verseWords(lines)[after] }].sort((a, b) => a.after - b.after);
 }
 
 /** How good a place it is to break after word `i`: 4 line end, 3 . ? !, 2 ; : —, 1 comma, 0 none. */
@@ -71,8 +61,7 @@ interface Candidate {
 	strength: number;
 }
 
-export function autoBreaks(verse: Text): Break[] {
-	const words = countedWords(verse);
+function autoBreaks(words: Word[]): Break[] {
 	if (words.length <= MAX_WORDS) return [];
 
 	const candidates: Candidate[] = [];
@@ -142,45 +131,25 @@ function partSizes(afters: number[], total: number): number[] {
 }
 
 /**
- * `saved` undefined: automatic breaks. Empty: one unit. Otherwise the saved breaks, unless any of
- * them no longer matches the text, in which case all are ignored and `stale` is true.
- * `breaks` are the ones in use.
+ * `saved` undefined: automatic breaks. Empty: one part. Otherwise the saved breaks, unless any of
+ * them no longer matches the text: then `stale` is true and the automatic ones are used.
+ * `breaks` are the ones in use. No lines give no parts.
  */
-export function splitUnits(
-	verse: Verse,
-	saved?: Break[]
-): { units: Unit[]; stale: boolean; breaks: Break[] } {
-	if (verse.omitted) return { units: [], stale: false, breaks: [] };
-	const { parts, stale, breaks } = splitText(verse, saved);
-	const units = parts.map((lines, index) => ({
-		verse: verse.ref,
-		index,
-		count: parts.length,
-		lines
-	}));
-	return { units, stale, breaks };
-}
-
-/** splitUnits for any lines: the parts' lines, in order. No lines give no parts. */
-export function splitText(
-	text: Text,
+export function splitLines(
+	lines: Line[],
 	saved?: Break[]
 ): { parts: Line[][]; stale: boolean; breaks: Break[] } {
-	if (text.lines.length === 0) return { parts: [], stale: false, breaks: [] };
-
-	const words = countedWords(text);
-	const fits = (b: Break) =>
-		Number.isInteger(b.after) &&
-		b.after >= 0 &&
-		b.after < words.length - 1 &&
-		words[b.after].text === b.word;
+	const words = countedWords(lines);
+	// The last word is no place to break. Positions come from share links, so they may be anything.
+	const fits = (b: Break) => b.after < words.length - 1 && words[b.after]?.text === b.word;
 	const stale = saved !== undefined && !saved.every(fits);
-	const breaks = saved === undefined || stale ? autoBreaks(text) : saved;
-	return { parts: cut(text.lines, new Set(breaks.map((b) => b.after))), stale, breaks };
+	const breaks = saved === undefined || stale ? autoBreaks(words) : saved;
+	return { parts: cut(lines, new Set(breaks.map((b) => b.after))), stale, breaks };
 }
 
 /** Groups the lines into parts, splitting a line in two where a break falls inside it. */
 function cut(lines: Line[], breaks: Set<number>): Line[][] {
+	if (lines.length === 0) return [];
 	const parts: Line[][] = [[]];
 	let word = 0;
 	let pending = false; // a break fell at the end of the previous counted line

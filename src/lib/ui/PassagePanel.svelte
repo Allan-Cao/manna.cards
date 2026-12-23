@@ -1,33 +1,30 @@
 <script lang="ts">
-	import { Collapsible, Toggle } from 'bits-ui';
+	import { Collapsible } from 'bits-ui';
 	import { untrack } from 'svelte';
-	import type { PreviewPassage } from '#lib/core/editor.ts';
+	import type { Section } from '#lib/core/cards.ts';
 	import type { Break } from '#lib/core/model.ts';
-	import { verseLabel } from '#lib/core/refs.ts';
-	import BreakEditor from './BreakEditor.svelte';
-	import CardPreview from './CardPreview.svelte';
-	import { focus, muted, quiet } from './styles.ts';
+	import ItemCards from './ItemCards.svelte';
+	import { focus, muted } from './styles.ts';
+	import { count } from './text.ts';
 
 	let {
 		passage,
-		startOpen = false,
+		startOpen,
 		level,
 		translation,
 		onbreaks
 	}: {
-		passage: PreviewPassage;
+		passage: Section;
 		/** Open at first. After that the panel keeps its own state, whatever is added around it. */
-		startOpen?: boolean;
+		startOpen: boolean;
 		/** Heading level of the passage's name: 4 under a list heading, 3 without one. */
-		level: 3 | 4;
+		level: number;
 		/** Short name, for omitted verses. */
 		translation: string;
 		onbreaks: (key: string, breaks: Break[] | undefined) => void;
 	} = $props();
 
 	let open = $state(untrack(() => startOpen));
-	/** Key of the verse whose breaks are being adjusted. */
-	let editing = $state<string | null>(null);
 </script>
 
 <Collapsible.Root bind:open>
@@ -44,48 +41,21 @@
 				{passage.label}
 			</span>
 			<span class="shrink-0 text-sm {muted}">
-				{passage.cards}
-				{passage.cards === 1 ? 'card' : 'cards'}
+				{count(passage.items.flatMap((item) => item.cards).length, 'card')}
 			</span>
 		</Collapsible.Trigger>
 	</svelte:element>
 	<Collapsible.Content class="space-y-3 pt-2 pb-4 sm:pl-5">
-		{#each passage.verses as item (item.key)}
-			{#if item.verse.omitted}
+		{#each passage.items as item (item.key)}
+			{#if item.skipped}
 				<p class="text-sm {muted}">
-					{verseLabel(item.verse.ref)} is not in the {translation}, so it has no card.
-				</p>
-			{:else if item.repeated}
-				<p class="text-sm {muted}">
-					{verseLabel(item.verse.ref)} is already asked earlier in the deck.
+					{item.label}
+					{item.skipped === 'omitted'
+						? `is not in the ${translation}, so it has no card.`
+						: 'is already asked earlier in the deck.'}
 				</p>
 			{:else}
-				{#if editing === item.key}
-					<BreakEditor
-						label={verseLabel(item.verse.ref)}
-						lines={item.verse.lines}
-						breaks={item.breaks}
-						saved={item.saved}
-						onchange={(breaks) => onbreaks(item.key, breaks)}
-						ondone={() => (editing = null)}
-					/>
-				{/if}
-				{#each item.cards as card, i (card.unit.index)}
-					<CardPreview {card}>
-						{#snippet actions()}
-							{#if i === 0}
-								<Toggle.Root
-									class={quiet}
-									bind:pressed={
-										() => editing === item.key, (on) => (editing = on ? item.key : null)
-									}
-								>
-									Adjust breaks
-								</Toggle.Root>
-							{/if}
-						{/snippet}
-					</CardPreview>
-				{/each}
+				<ItemCards {item} {onbreaks} />
 			{/if}
 		{/each}
 	</Collapsible.Content>

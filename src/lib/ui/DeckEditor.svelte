@@ -5,24 +5,17 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import type { BuildResult } from '#lib/core/build.ts';
-	import { buildDeck } from '#lib/core/build.ts';
+	import { buildDeck, type BuildResult } from '#lib/core/build.ts';
 	import { cleanDeckName, freeDeckName, NEW_DECK_NAME } from '#lib/core/deckdef.ts';
 	import { CATECHISMS } from '#lib/core/catechisms.ts';
-	import {
-		breaksLabel,
-		passageCount,
-		previewDeck,
-		previewQuestions,
-		previewRows
-	} from '#lib/core/editor.ts';
+	import { countItems } from '#lib/core/list.ts';
 	import type { Break, DeckDefinition, TranslationId } from '#lib/core/model.ts';
 	import { TRANSLATIONS } from '#lib/core/translations.ts';
-	import { booksLoader, exportDeck, loadCatechism, type ExportReport } from './browser.ts';
+	import { exportDeck, loaders, type ExportReport } from './browser.ts';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import ExportDialog from './ExportDialog.svelte';
+	import ItemCards from './ItemCards.svelte';
 	import PassagePanel from './PassagePanel.svelte';
-	import QuestionPreview from './QuestionPreview.svelte';
 	import ShareDialog from './ShareDialog.svelte';
 	import {
 		deckStored,
@@ -34,6 +27,7 @@
 		watchDeck
 	} from './storage.ts';
 	import { button, field, focus, label, link, muted, notice, primary } from './styles.ts';
+	import { count, message } from './text.ts';
 	import TranslationSelect from './TranslationSelect.svelte';
 
 	let { initial, isNew }: { initial: DeckDefinition; isNew: boolean } = $props();
@@ -94,78 +88,63 @@
 		return () => clearTimeout(timer);
 	});
 
-	let built = $state<{ result: BuildResult; def: DeckDefinition; added: string | null } | null>(
-		null
-	);
+	let built = $state.raw<BuildResult & { open: Set<string> }>();
 	let buildError = $state('');
-	let labels = new Set<string>(); // of the previous build
+	let labels: string[] = []; // of the previous build
 	$effect(() => {
 		// Only what changes the cards: renaming the deck does not rebuild them.
-		const d: DeckDefinition = {
-			v: 1,
-			id: def.id,
-			name: '',
-			translation: def.translation,
-			...(catechism && { catechism: catechism.id }),
-			list,
-			breaks: $state.snapshot(def.breaks),
-			revision: 0
-		};
+		const breaks = $state.snapshot(def.breaks);
+		const d = { ...untouched, translation: def.translation, list, breaks };
 		let current = true;
 		buildDeck(
 			d,
-			booksLoader(() => current),
-			0,
-			loadCatechism
+			loaders(() => current),
+			0
 		).then(
 			(result) => {
 				if (!current) return;
-				// A passage added on its own starts open, wherever it is in the list.
-				const next = result.passages.map((p) => p.ref.label);
-				const fresh = next.filter((label) => !labels.has(label));
-				labels = new Set(next);
-				[built, buildError] = [{ result, def: d, added: fresh.length === 1 ? fresh[0] : null }, ''];
+				const next = result.groups.flatMap((g) => g.items).map((section) => section.label);
+				// The first three passages start open, and so does one added on its own.
+				const added = next.filter((label) => !labels.includes(label));
+				const open = new Set([...next.slice(0, 3), ...(added.length === 1 ? added : [])]);
+				labels = next;
+				[built, buildError] = [{ ...result, open }, ''];
 			},
 			(e) => current && (buildError = message(e))
 		);
 		return () => (current = false);
 	});
 
-	const result = $derived(built?.result);
-	// A deck over the ESV limits has no passages to show, only the limit errors.
-	const groups = $derived(
-		built && !built.result.limitErrors.length ? previewDeck(built.def, built.result) : []
+	/** One flat list, so a passage's panel stays when a heading added above moves it to another group. */
+	const rows = $derived(
+		(built?.groups ?? []).flatMap(({ heading, items }) =>
+			items.map((section, i) => ({ section, heading: i === 0 && heading, level: heading ? 4 : 3 }))
+		)
 	);
-	/** One flat list, so a passage's panel stays when a heading moves it into another group. */
-	const rows = $derived(previewRows(groups));
-	const questionRows = $derived(
-		built ? previewQuestions(built.result.questions, built.def.breaks) : []
-	);
-	const verses = $derived(
-		groups.flatMap((g) => g.passages.flatMap((p) => p.verses)).filter((v) => v.cards.length).length
-	);
-	const stale = $derived((result?.staleBreaks ?? []).map(breaksLabel));
+	const items = $derived(rows.flatMap((row) => row.section.items).filter((item) => !item.skipped));
+	const summary = $derived([
+		count(rows.length, catechism ? 'question' : 'passage'),
+		...(catechism ? [] : [count(items.length, 'verse')]),
+		count(built?.build.notes.length ?? 0, 'card')
+	]);
+	const stale = $derived(items.filter((item) => item.stale).map((item) => item.label));
 	const translation = $derived(TRANSLATIONS[def.translation]);
 	/** A stored deck in a translation this site does not offer (the ESV off the preview site). */
 	const unavailable = $derived(!catechism && !!translation.remote && !__ESV_ENABLED__);
 	const blocked = $derived(
 		unavailable
 			? `The ${translation.short} is not available on this site.`
-			: !result
+			: !built
 				? 'Making cards…'
-				: result.errors.length
+				: built.errors.length
 					? 'Fix the marked lines to export.'
-					: result.limitErrors.length
+					: built.limitErrors.length
 						? 'Shorten the list to export.'
-						: result.build.notes.length === 0
+						: built.build.notes.length === 0
 							? `Add a ${catechism ? 'question' : 'passage'} to export.`
 							: ''
 	);
 	const renamed = $derived(exported && cleanDeckName(def.name) !== exported.name);
-
-	function message(e: unknown): string {
-		return e instanceof Error ? e.message : String(e);
-	}
 
 	function setBreaks(key: string, breaks: Break[] | undefined) {
 		if (breaks) def.breaks[key] = breaks;
@@ -196,7 +175,7 @@
 			exported = loadExport(def.id);
 			window.umami?.track('export-apkg', {
 				source: def.catechism ?? def.translation,
-				passages: passageCount(def)
+				passages: countItems(def)
 			});
 		} catch (e) {
 			if (def.revision === revision) def.revision -= 1;
@@ -280,10 +259,10 @@
 				rows="12"
 				spellcheck="false"
 				aria-describedby="list-help list-errors"
-				aria-invalid={!!result?.errors.length}
+				aria-invalid={!!built?.errors.length}
 				bind:value={def.list}></textarea>
 			<ul id="list-errors" aria-live="polite" class="mt-2 space-y-1 text-sm">
-				{#each result?.errors ?? [] as error (error.line)}
+				{#each built?.errors ?? [] as error (error.line)}
 					<li class="text-red-700 dark:text-red-400">
 						<span class="font-semibold">Line {error.line}:</span>
 						{error.message}
@@ -298,19 +277,8 @@
 	<section aria-labelledby="cards-heading" class="min-w-0">
 		<div class="flex flex-wrap items-baseline justify-between gap-x-4">
 			<h2 id="cards-heading" class="font-heading text-xl font-bold">Cards</h2>
-			{#if result && catechism}
-				<p class="text-sm {muted}" aria-live="polite">
-					{result.labels.length}
-					{result.labels.length === 1 ? 'question' : 'questions'} · {result.build.notes.length}
-					{result.build.notes.length === 1 ? 'card' : 'cards'}
-				</p>
-			{:else if result}
-				<p class="text-sm {muted}" aria-live="polite">
-					{result.passages.length}
-					{result.passages.length === 1 ? 'passage' : 'passages'} · {verses}
-					{verses === 1 ? 'verse' : 'verses'} · {result.build.notes.length}
-					{result.build.notes.length === 1 ? 'card' : 'cards'}
-				</p>
+			{#if built}
+				<p class="text-sm {muted}" aria-live="polite">{summary.join(' · ')}</p>
 			{/if}
 		</div>
 		{#if unavailable}
@@ -318,23 +286,18 @@
 		{:else if buildError}
 			<p role="alert" class="mt-3 text-red-700 dark:text-red-400">{buildError}</p>
 		{/if}
-		{#if result?.limitErrors.length}
+		{#if built?.limitErrors.length}
 			<ul role="alert" class="mt-3 space-y-1 text-red-700 dark:text-red-400">
-				{#each result.limitErrors as error (error)}
+				{#each built.limitErrors as error (error)}
 					<li>{error}</li>
 				{/each}
 			</ul>
 		{/if}
-		{#if !catechism && def.translation === 'esv' && !unavailable}
+		{#if !catechism && !unavailable && translation.copyright}
+			{@const site = translation.link?.replace('https://', '')}
 			<p class="mt-3 text-sm {muted}">
-				Scripture quotations are from the {TRANSLATIONS.esv.copyright}
-				<a class={link} href="https://www.esv.org">www.esv.org</a>
-			</p>
-		{/if}
-		{#if !catechism && def.translation === 'lsv'}
-			<p class="mt-3 text-sm {muted}">
-				{TRANSLATIONS.lsv.copyright}
-				<a class={link} href="https://lsvbible.com">lsvbible.com</a>
+				{translation.copyright}
+				<a class={link} href="https://{site}">{site}</a>
 			</p>
 		{/if}
 		{#if stale.length}
@@ -342,41 +305,26 @@
 				The text of {stale.join(', ')} has changed. Your breaks there were replaced with automatic ones.
 			</p>
 		{/if}
-		{#if result && groups.length === 0 && questionRows.length === 0}
+		{#if built && rows.length === 0}
 			<p class="mt-3 {muted}">No cards yet.</p>
 		{/if}
-		{#if catechism}
-			<div class="mt-4 space-y-3">
-				{#each questionRows as row (row.key)}
-					{#if row.kind === 'heading'}
-						<h3
-							class="border-b border-line pb-1 font-heading text-lg font-bold not-first:mt-6 dark:border-line-dark"
-						>
-							{row.heading}
-						</h3>
-					{:else}
-						<QuestionPreview
-							item={row.item}
-							onbreaks={(breaks) => setBreaks(row.item.key, breaks)}
-						/>
-					{/if}
-				{/each}
-			</div>
-		{/if}
-		<div class="mt-4">
-			{#each rows as row (row.key)}
-				{#if row.kind === 'heading'}
+		<div class="mt-4 {catechism ? 'space-y-3' : ''}">
+			{#each rows as { section, heading, level } (section.label)}
+				{#if heading}
 					<h3
 						class="mb-2 border-b border-line pb-1 font-heading text-lg font-bold not-first:mt-6 dark:border-line-dark"
 					>
-						{row.heading}
+						{heading}
 					</h3>
+				{/if}
+				{#if catechism}
+					<ItemCards item={section.items[0]} onbreaks={setBreaks} />
 				{:else}
 					<PassagePanel
-						passage={row.passage}
-						startOpen={row.index < 3 || row.passage.label === built?.added}
-						level={row.underHeading ? 4 : 3}
-						translation={TRANSLATIONS[def.translation].short}
+						passage={section}
+						startOpen={!!built?.open.has(section.label)}
+						{level}
+						translation={translation.short}
 						onbreaks={setBreaks}
 					/>
 				{/if}

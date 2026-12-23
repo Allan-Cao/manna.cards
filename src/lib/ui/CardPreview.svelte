@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { Toggle } from 'bits-ui';
 	import type { Snippet } from 'svelte';
-	import type { PreviewCard } from '#lib/core/editor.ts';
+	import type { Card } from '#lib/core/cards.ts';
+	import { hintLines } from '#lib/core/render.ts';
 	import Lines from './Lines.svelte';
-	import { quiet } from './styles.ts';
+	import { muted, quiet } from './styles.ts';
 
-	let { card, actions }: { card: PreviewCard; actions?: Snippet } = $props();
+	let { card, proofs, actions }: { card: Card; proofs?: string[]; actions?: Snippet } = $props();
 	let hint = $state(false);
 </script>
 
@@ -20,13 +21,8 @@
 		</div>
 	</div>
 	{#if card.lead}
-		<div
-			class={[
-				'mt-2 font-serif leading-relaxed text-muted dark:text-muted-dark',
-				card.lead.title && 'text-sm italic'
-			]}
-		>
-			<Lines lines={card.lead.lines} verseNumber={card.lead.verseNumber} />
+		<div class="mt-2 font-serif leading-relaxed {muted}">
+			<Lines {...card.lead} />
 		</div>
 	{/if}
 	<div
@@ -37,9 +33,12 @@
 	>
 		{#if hint}
 			<span class="sr-only">First letters:</span>
-			<Lines lines={card.hint} />
+			<Lines lines={hintLines(card.lines)} />
 		{:else}
-			<Lines lines={card.unit.lines} verseNumber={card.verseNumber} />
+			<Lines lines={card.lines} verseNumber={card.verseNumber} />
 		{/if}
 	</div>
+	{#if proofs?.length}
+		<p class="mt-2 text-sm {muted}">{proofs.join('; ')}</p>
+	{/if}
 </article>

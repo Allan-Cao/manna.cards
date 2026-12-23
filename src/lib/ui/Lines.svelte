@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { Line } from '#lib/core/model.ts';
+	import type { Text } from '#lib/core/cards.ts';
 
-	let { lines, verseNumber }: { lines: Line[]; verseNumber?: number } = $props();
+	let { lines, verseNumber }: Text = $props();
 
 	const indent = ['pl-0', 'pl-6', 'pl-12', 'pl-18'];
 </script>
@@ -11,7 +11,7 @@
 		class={[
 			indent[line.indent],
 			line.paragraph && i > 0 && 'mt-3',
-			line.selah && 'text-sm text-muted italic dark:text-muted-dark'
+			(line.selah || line.title) && 'text-sm leading-relaxed text-muted italic dark:text-muted-dark'
 		]}
 	>
 		{#if i === 0 && verseNumber !== undefined}

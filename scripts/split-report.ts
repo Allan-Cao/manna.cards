@@ -6,12 +6,12 @@
 import { readFileSync } from 'node:fs';
 import { BOOKS } from '../src/lib/core/books.ts';
 import { verseLabel } from '../src/lib/core/refs.ts';
-import type { BookText, Line, TranslationId, Verse } from '../src/lib/core/model.ts';
+import type { BookText, Line, TranslationId } from '../src/lib/core/model.ts';
 import {
 	MAX_WORDS,
 	MIN_PART_WORDS,
 	SOFT_MAX_PART_WORDS,
-	splitUnits,
+	splitLines,
 	verseWords
 } from '../src/lib/core/units.ts';
 
@@ -20,8 +20,8 @@ const words = (lines: Line[]) =>
 	lines.filter((l) => !l.selah).flatMap((l) => l.text.split(/\s+/).filter(Boolean));
 
 /** Rough copy of units.ts `strength`: punctuation or a line end after the word. */
-function hasUsableBreak(verse: Verse): boolean {
-	const ends = verse.lines
+function hasUsableBreak(lines: Line[]): boolean {
+	const ends = lines
 		.filter((l) => !l.selah)
 		.flatMap((l) => {
 			const w = l.text.split(/\s+/).filter(Boolean);
@@ -45,27 +45,27 @@ function report(translation: TranslationId) {
 		const text: BookText = JSON.parse(readFileSync(url, 'utf8'));
 		text.chapters.forEach((chapter, c) => {
 			for (const stored of chapter) {
-				const verse: Verse = { ref: { book: book.id, chapter: c + 1, verse: stored.v }, ...stored };
+				const ref = verseLabel({ book: book.id, chapter: c + 1, verse: stored.v });
 				total++;
-				const n = verseWords(verse).length;
+				const n = verseWords(stored.lines).length;
 				if (n <= MAX_WORDS) continue;
 				long++;
 				if (n > 90) over90++;
-				if (n > longest.n) longest = { ref: verseLabel(verse.ref), n };
-				const { units } = splitUnits(verse);
-				const label = `${verseLabel(verse.ref)} (${n})`;
+				if (n > longest.n) longest = { ref, n };
+				const units = splitLines(stored.lines).parts;
+				const label = `${ref} (${n})`;
 				if (units.length === 1) {
-					(hasUsableBreak(verse) ? unsplit.other : unsplit.noBreak).push(label);
+					(hasUsableBreak(stored.lines) ? unsplit.other : unsplit.noBreak).push(label);
 					continue;
 				}
-				const parts = units.map((u) => words(u.lines).length);
+				const parts = units.map((u) => words(u).length);
 				for (const p of parts) {
 					const bucket =
 						p <= 15 ? '10-15' : p <= 25 ? '16-25' : p <= 35 ? '26-35' : p <= 45 ? '36-45' : '46+';
 					sizes.set(bucket, (sizes.get(bucket) ?? 0) + 1);
 				}
-				const at = units.slice(0, -1).map((u) => words(u.lines).at(-1)!);
-				worst.push({ ref: verseLabel(verse.ref), n, sizes: parts, at });
+				const at = units.slice(0, -1).map((u) => words(u).at(-1)!);
+				worst.push({ ref, n, sizes: parts, at });
 			}
 		});
 	}

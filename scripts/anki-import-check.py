@@ -91,7 +91,6 @@ def scenario_update(pkgs: dict, m: dict, tmp: Path) -> None:
         deck = deck_named(col, "Import Check")
         check("v1: deck 'Import Check' exists", deck is not None)
         did = deck["id"]
-        note(f"deck id in collection: {did}; numeric deck id in the package: {m['packageDeckId']}")
         check("v1: all cards in that deck", col.decks.card_count(did, include_subdecks=False) == 5)
         notetypes = [nt.name for nt in col.models.all_names_and_ids()]
         check("v1: exactly one 'Bible Memorization' note type", notetypes.count("Bible Memorization") == 1, notetypes)
@@ -103,7 +102,7 @@ def scenario_update(pkgs: dict, m: dict, tmp: Path) -> None:
         )
         dues = col.db.all("select n.guid, c.due from cards c join notes n on n.id = c.nid order by c.due")
         note(f"v1 card due values after import: {[d for _, d in dues]}")
-        check("v1: new card due order follows NoteSpec.order", [g for g, _ in dues] == m["v1Order"])
+        check("v1: new card due order follows the order of the notes", [g for g, _ in dues] == m["v1Order"])
         queue = new_queue_guids(col, did)
         check("v1: study queue presents new cards in order", queue == m["v1Order"], queue)
         csums = col.db.list("select csum from notes")

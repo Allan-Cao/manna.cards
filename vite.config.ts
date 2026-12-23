@@ -53,7 +53,7 @@ export default defineConfig(({ command, mode }) => ({
 	],
 	test: {
 		environment: 'node',
-		include: ['src/lib/core/**/*.test.ts', 'scripts/**/*.test.ts', 'worker/**/*.test.ts'],
+		include: ['src/lib/{core,ui}/**/*.test.ts', 'scripts/**/*.test.ts', 'worker/**/*.test.ts'],
 		expect: { requireAssertions: true }
 	}
 }));

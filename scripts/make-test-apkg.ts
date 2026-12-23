@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
-import { ankiDeckId, MANNA_CONF_ID, writeApkg } from '../src/lib/core/anki/apkg.ts';
+import { MANNA_CONF_ID, writeApkg } from '../src/lib/core/anki/apkg.ts';
 import { MODEL_ID } from '../src/lib/core/anki/notetype.ts';
 import type { DeckBuild, NoteSpec } from '../src/lib/core/model.ts';
 
@@ -35,12 +35,10 @@ function hintOf(text: string): string {
 		.join(' ');
 }
 
-function spec(verse: number, order: number, revision: number, answer?: string): NoteSpec {
+function spec(verse: number, answer?: string): NoteSpec {
 	const text = answer ?? VERSES[verse];
 	return {
 		guid: `bm1:${DECK_ID}:bsb:JHN.3.${verse}:0`,
-		order,
-		tags: [tag(DECK_ID, revision)],
 		fields: {
 			Reference: `John 3:${verse}`,
 			Context:
@@ -57,42 +55,30 @@ function spec(verse: number, order: number, revision: number, answer?: string): 
 const CHANGED_ANSWER = 'For God so loved the world, that He gave His only begotten Son (changed).';
 
 const v1: DeckBuild = {
-	deckId: DECK_ID,
+	tag: tag(DECK_ID, 1),
 	deckName: 'Import Check',
 	exportedAt: T1,
-	notes: [16, 17, 18, 19, 20].map((v, i) => spec(v, i, 1))
+	notes: [16, 17, 18, 19, 20].map((v) => spec(v))
 };
 
 // v2: 16 changed, 19 removed, 21 added in the middle (between 17 and 18, so 18 moves from
 // position 2 to 3), every tag moves to r2.
 const v2: DeckBuild = {
-	deckId: DECK_ID,
+	tag: tag(DECK_ID, 2),
 	deckName: 'Import Check',
 	exportedAt: T2,
-	notes: [
-		spec(16, 0, 2, CHANGED_ANSWER),
-		spec(17, 1, 2),
-		spec(21, 2, 2),
-		spec(18, 3, 2),
-		spec(20, 4, 2)
-	]
+	notes: [spec(16, CHANGED_ANSWER), spec(17), spec(21), spec(18), spec(20)]
 };
 
 const v2Renamed: DeckBuild = { ...v2, deckName: 'Import Check Renamed' };
 
-// Two unrelated decks whose note ids collide: 1_800_000_000 * 1000 + 1000 === 1_800_000_001 * 1000 + 0.
-const collideA: DeckBuild = {
-	deckId: 'collideA',
-	deckName: 'Collide A',
+// Two unrelated decks with the same numeric deck id, as every package has, and the same note ids.
+const collide = (name: 'A' | 'B', verse: number): DeckBuild => ({
+	tag: tag(`collide${name}`, 1),
+	deckName: `Collide ${name}`,
 	exportedAt: T1,
-	notes: [{ ...spec(16, 1000, 1), guid: 'bm1:collideA:bsb:JHN.3.16:0', tags: [tag('collideA', 1)] }]
-};
-const collideB: DeckBuild = {
-	deckId: 'collideB',
-	deckName: 'Collide B',
-	exportedAt: T1 + 1,
-	notes: [{ ...spec(17, 0, 1), guid: 'bm1:collideB:bsb:JHN.3.17:0', tags: [tag('collideB', 1)] }]
-};
+	notes: [{ ...spec(verse), guid: `bm1:collide${name}:bsb:JHN.3.${verse}:0` }]
+});
 
 export const TEMPLATE_MARKER = '/* template bump check */';
 
@@ -112,7 +98,7 @@ function patchCol(
 	return zipSync(files);
 }
 
-/** The v2 package as a later TEMPLATE_VERSION would write it: newer note type mod, changed CSS. */
+/** The v2 package as a later template change would write it: newer note type mod, changed CSS. */
 function withBumpedTemplate(bytes: Uint8Array, SQL: SqlJsStatic): Uint8Array {
 	return patchCol(bytes, SQL, 'models', (json) => {
 		const models = JSON.parse(json);
@@ -148,7 +134,7 @@ mkdirSync(out, { recursive: true });
 const sqlDist = dirname(createRequire(import.meta.url).resolve('sql.js'));
 const SQL = await initSqlJs({ locateFile: (file: string) => join(sqlDist, file) });
 
-const builds = { v1, v2, v2Renamed, collideA, collideB };
+const builds = { v1, v2, v2Renamed, collideA: collide('A', 16), collideB: collide('B', 17) };
 const packages: Record<string, string> = {};
 for (const [name, b] of Object.entries(builds)) {
 	const path = join(out, `${name}.apkg`);
@@ -169,13 +155,12 @@ const manifest = {
 	builds,
 	deckId: DECK_ID,
 	changedGuid: guid(16),
-	changedAnswer: spec(16, 0, 2, CHANGED_ANSWER).fields.Answer,
+	changedAnswer: spec(16, CHANGED_ANSWER).fields.Answer,
 	removedGuid: guid(19),
 	addedGuid: guid(21),
 	v1Order: v1.notes.map((n) => n.guid),
 	v2Order: v2.notes.map((n) => n.guid),
 	modelId: MODEL_ID,
-	packageDeckId: ankiDeckId(DECK_ID),
 	presetId: MANNA_CONF_ID,
 	oldPresetId: OLD_CONF_ID,
 	templateMarker: TEMPLATE_MARKER,

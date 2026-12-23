@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Versification } from './model.ts';
-import { parseReference, verseKey } from './refs.ts';
+import { parseReference, verseKey, versesIn } from './refs.ts';
 
 // A small table: real counts for the chapters the tests touch, plausible filler elsewhere.
 const psalms = Array<number>(150).fill(10);
@@ -28,9 +28,6 @@ describe('parseReference: accepted input', () => {
 	// [input, normalized label, ranges as [startChapter, startVerse, endChapter, endVerse]]
 	it.each([
 		['Psalm 23', 'Psalm 23', [[23, 1, 23, 6]]],
-		['ps 23', 'Psalm 23', [[23, 1, 23, 6]]],
-		['Psalms 23', 'Psalm 23', [[23, 1, 23, 6]]],
-		['PSALM 23', 'Psalm 23', [[23, 1, 23, 6]]],
 		['  Psalm   23  ', 'Psalm 23', [[23, 1, 23, 6]]],
 		['John 3:16', 'John 3:16', [[3, 16, 3, 16]]],
 		['John 3:16-18', 'John 3:16-18', [[3, 16, 3, 18]]],
@@ -104,19 +101,12 @@ describe('parseReference: accepted input', () => {
 			]
 		],
 		['1 John 1:9', '1 John 1:9', [[1, 9, 1, 9]]],
-		['I John 1:9', '1 John 1:9', [[1, 9, 1, 9]]],
 		['1jn 1.9', '1 John 1:9', [[1, 9, 1, 9]]],
 		['First John 5', '1 John 5', [[5, 1, 5, 21]]]
 	])('%j -> %s', (input, label, expected) => {
 		const ref = parseReference(input, vers);
 		expect(ref.label).toBe(label);
 		expect(ranges(input)).toEqual(expected);
-	});
-
-	it('gives the same result however a passage is written', () => {
-		const a = parseReference('ps 23', vers);
-		expect(parseReference('Psalms 23', vers)).toEqual(a);
-		expect(parseReference('Psalm 23', vers)).toEqual(a);
 	});
 
 	it('fills in the book id on every verse', () => {
@@ -205,18 +195,17 @@ describe('parseReference: rejected input', () => {
 		expect(() => parseReference(input, vers)).toThrow(fragment);
 	});
 
-	it('throws plain Errors', () => {
-		expect(() => parseReference('John 30:1', vers)).toThrow(Error);
-	});
-
 	it('reports a book missing from the versification', () => {
 		expect(() => parseReference('Genesis 1:1', vers)).toThrow('Genesis');
 	});
 });
 
-describe('verseKey', () => {
-	it('formats BOOK.chapter.verse', () => {
-		expect(verseKey({ book: 'JHN', chapter: 3, verse: 16 })).toBe('JHN.3.16');
-		expect(verseKey({ book: '1JN', chapter: 1, verse: 9 })).toBe('1JN.1.9');
+describe('versesIn', () => {
+	it('lists every verse of a range, across chapters', () => {
+		const [range] = parseReference('John 2:24-4:1', vers).ranges;
+		const verses = versesIn(range, vers).map(verseKey);
+		expect(verses).toHaveLength(2 + 36 + 1);
+		expect(verses.slice(0, 3)).toEqual(['JHN.2.24', 'JHN.2.25', 'JHN.3.1']);
+		expect(verses.at(-1)).toBe('JHN.4.1');
 	});
 });

@@ -13,16 +13,20 @@ interface Snapshot {
 /** `previous` is the snapshot saved at the last export, or null if there was none. */
 export function diffExport(previous: Snapshot | null, next: Snapshot) {
 	const before = previous ?? { labels: [], guids: [] };
-	const labels = new Set(before.labels);
-	const guids = new Set(before.guids);
-	const nextLabels = new Set(next.labels);
-	const nextGuids = new Set(next.guids);
+	const added = (from: string[], to: string[]) => {
+		const old = new Set(from);
+		return to.filter((x) => !old.has(x));
+	};
+	const addedPassages = added(before.labels, next.labels);
+	const lastOld = next.labels.findLastIndex((label) => before.labels.includes(label));
 	return {
-		addedPassages: next.labels.filter((label) => !labels.has(label)),
-		removedPassages: before.labels.filter((label) => !nextLabels.has(label)),
-		addedNotes: next.guids.filter((guid) => !guids.has(guid)).length,
-		removedNotes: before.guids.filter((guid) => !nextGuids.has(guid)).length,
-		firstExport: previous === null
+		firstExport: previous === null,
+		addedPassages,
+		/** Added before a passage Anki already has: it keeps the old cards' order, so these come late. */
+		insertedPassages: addedPassages.filter((label) => next.labels.indexOf(label) < lastOld),
+		removedPassages: added(next.labels, before.labels),
+		addedNotes: added(before.guids, next.guids).length,
+		removedNotes: added(next.guids, before.guids).length
 	};
 }
 

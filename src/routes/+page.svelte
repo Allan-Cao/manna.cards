@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Meta from '#lib/ui/Meta.svelte';
-	import { SITE_NAME, SITE_ORIGIN } from '#lib/ui/site.ts';
 	import { DropdownMenu } from 'bits-ui';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -18,9 +17,7 @@
 		parseDeckDefinition,
 		RetiredCatechismError
 	} from '#lib/core/deckdef.ts';
-	import { passageCount } from '#lib/core/editor.ts';
 	import type { DeckDefinition } from '#lib/core/model.ts';
-	import { TRANSLATIONS } from '#lib/core/translations.ts';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import { downloadDeckFile } from '#lib/ui/browser.ts';
 	import ShareDialog from '#lib/ui/ShareDialog.svelte';
@@ -35,6 +32,7 @@
 		type RetiredDeck
 	} from '#lib/ui/storage.ts';
 	import { button, focus, link, muted, primary } from '#lib/ui/styles.ts';
+	import { count, describeDeck, message } from '#lib/ui/text.ts';
 	import ot from '../../presets/ot.txt?raw';
 	import nt from '../../presets/nt.txt?raw';
 	import romansRoad from '../../presets/romans-road.txt?raw';
@@ -68,14 +66,6 @@
 		return at ? `exported ${new Date(at).toLocaleDateString()}` : 'not exported';
 	}
 
-	function summary(def: DeckDefinition): string {
-		const n = passageCount(def);
-		if (def.catechism) {
-			return `${CATECHISMS[def.catechism].short} · ${n} ${n === 1 ? 'question' : 'questions'}`;
-		}
-		return `${TRANSLATIONS[def.translation].short} · ${n} ${n === 1 ? 'passage' : 'passages'}`;
-	}
-
 	function create(name: string, list: string, catechism?: CatechismId) {
 		// A catechism deck has no Bible text, so its translation is never shown or used.
 		const translation = catechism ? 'bsb' : loadTranslation();
@@ -91,14 +81,14 @@
 		{ name: 'New Testament verses', deckName: 'New Testament Memory Verses', list: nt }
 	].map(({ name, deckName, list }) => ({
 		name,
-		count: `${passageCount({ ...newDeck(deckName, 'bsb'), list })} passages`,
+		count: describeDeck({ ...newDeck(deckName, 'bsb'), list })[1],
 		start: () => create(deckName, list)
 	}));
 
 	/** A catechism deck starts with every question, under its section headings if it has them. */
-	const catechismDecks = Object.values(CATECHISMS).map(({ id, name, count }) => ({
+	const catechismDecks = Object.values(CATECHISMS).map(({ id, name, ...catechism }) => ({
 		name,
-		count: `${count} questions`,
+		count: count(catechism.count, 'question'),
 		start: () => create(name, defaultQuestionList(id), id)
 	}));
 
@@ -112,28 +102,10 @@
 			const def = parseDeckDefinition(JSON.parse(await file.text()));
 			goto(resolve(`/open#${encodeShare(def)}`));
 		} catch (e) {
-			if (e instanceof RetiredCatechismError) {
-				fileError = `${file.name}: ${e.message}`;
-				return;
-			}
-			fileError = `${file.name} is not a deck file: ${e instanceof Error ? e.message : e}`;
+			const problem = e instanceof RetiredCatechismError ? '' : ' is not a deck file';
+			fileError = `${file.name}${problem}: ${message(e)}`;
 		}
 	}
-
-	const jsonLd = JSON.stringify([
-		{ '@context': 'https://schema.org', '@type': 'WebSite', name: SITE_NAME, url: SITE_ORIGIN },
-		{
-			'@context': 'https://schema.org',
-			'@type': 'WebApplication',
-			name: SITE_NAME,
-			url: SITE_ORIGIN,
-			applicationCategory: 'EducationalApplication',
-			operatingSystem: 'Any',
-			isAccessibleForFree: true,
-			offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }
-		}
-	]).replaceAll('<', '\\u003c');
-	const jsonLdTag = '<script type="application/ld+json">' + jsonLd + '</scr' + 'ipt>';
 </script>
 
 <Meta
@@ -141,10 +113,6 @@
 	path="/"
 	description="Make free Anki flash cards for memorizing Scripture and catechisms. Start from a ready-made deck or type your own list of Bible passages."
 />
-<svelte:head>
-	<!-- eslint-disable-next-line svelte/no-at-html-tags -- static JSON with < escaped -->
-	{@html jsonLdTag}
-</svelte:head>
 
 {#snippet menu(deck: { id: string; name: string }, def?: DeckDefinition)}
 	<DropdownMenu.Root>
@@ -255,7 +223,9 @@
 					<li class="flex items-center gap-2 pr-1">
 						<a href={resolve('/deck/[id]', { id: def.id })} class="{rowContent} min-w-0 flex-1">
 							<span class={rowName}>{def.name}</span>
-							<span class="text-sm {muted}">{summary(def)} · {exported(def)}</span>
+							<span class="text-sm {muted}"
+								>{[...describeDeck(def), exported(def)].join(' · ')}</span
+							>
 						</a>
 						{@render menu(def, def)}
 					</li>

@@ -1,153 +1,141 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseList } from './list.ts';
-import type { Versification } from './model.ts';
+import { countItems, parseList, parseQuestionList } from './list.ts';
+import type { DeckDefinition, Reference } from './model.ts';
 import { versificationFor } from './versification.ts';
 
-const vers: Versification = {
-	JHN: [51, 25, 36, 54, 47, 71, 53, 59, 41, 42, 57, 50, 38, 31, 27, 33, 26, 40, 42, 31, 25],
-	PSA: Array<number>(150).fill(10),
-	JUD: [25]
+const bsb = versificationFor('bsb');
+
+const passages = (text: string) => {
+	const { groups, errors } = parseList(text, bsb);
+	return {
+		groups: groups.map((g) => [g.heading, g.items.map((ref) => ref.label)]),
+		errors: errors.map((e) => e.line)
+	};
+};
+const questions = (text: string) => {
+	const { groups, errors } = parseQuestionList(text, 107);
+	return { groups: groups.map((g) => [g.heading, g.items]), errors: errors.map((e) => e.line) };
 };
 
-const labels = (text: string) =>
-	parseList(text, vers).groups.map((g) => [g.heading, g.refs.map((r) => r.label)]);
-
-describe('parseList: groups', () => {
+describe('parseList', () => {
 	it.each([
-		['one reference, no heading', 'John 3:16', [[null, ['John 3:16']]]],
+		['empty text', '', [], []],
+		['only headings', '# A\n# B', [], []],
 		[
-			'blank lines are ignored',
-			'\n\nJohn 3:16\n\n\nPsalm 23\n',
-			[[null, ['John 3:16', 'Psalm 23']]]
+			'normalized labels, spaces, blank lines and CRLF',
+			'\n  ps 23  \r\n\n1jn 1.9\r\n',
+			[[null, ['Psalm 23', '1 John 1:9']]],
+			[]
 		],
-		['surrounding spaces are ignored', '   John 3:16   \r\n', [[null, ['John 3:16']]]],
-		['a heading starts a group', '# Gospel\nJohn 3:16', [['Gospel', ['John 3:16']]]],
-		['## is the same as #', '## Gospel\nJohn 3:16', [['Gospel', ['John 3:16']]]],
-		['heading text is trimmed', '#   Gospel  \nJohn 3:16', [['Gospel', ['John 3:16']]]],
-		['no space after #', '#Gospel\nJohn 3:16', [['Gospel', ['John 3:16']]]],
 		[
-			'references before a heading get a null heading',
-			'Psalm 23\n# Gospel\nJohn 3:16',
+			'headings however they are typed, empty ones dropped',
+			'Psalm 23\n#Gospel \nJohn 3:16\n# Empty\n##  Love\nJohn 13:34',
 			[
 				[null, ['Psalm 23']],
-				['Gospel', ['John 3:16']]
-			]
+				['Gospel', ['John 3:16']],
+				['Love', ['John 13:34']]
+			],
+			[]
 		],
 		[
-			'an empty group is dropped',
-			'# Title\n# Gospel\nJohn 3:16\n# Empty',
-			[['Gospel', ['John 3:16']]]
-		],
-		[
-			'two groups keep their order',
-			'# A\nPsalm 23\n# B\nJohn 3:16',
+			'mistakes, which do not stop the lines after them',
+			'\nJohn 3:16\nbogus\n# Bad\nJohn 99:1\n# Good\nPsalm 23',
 			[
-				['A', ['Psalm 23']],
-				['B', ['John 3:16']]
-			]
+				[null, ['John 3:16']],
+				['Good', ['Psalm 23']]
+			],
+			[3, 5]
 		],
-		['labels are normalized', 'ps 23\njn 3.16-18', [[null, ['Psalm 23', 'John 3:16-18']]]],
-		['empty text', '', []],
-		['only headings', '# A\n# B', []]
-	])('%s', (_name, text, expected) => {
-		expect(labels(text)).toEqual(expected);
-		expect(parseList(text, vers).errors).toEqual([]);
+		[
+			'the same passage again, however it is written or grouped',
+			'# A\nPsalm 23\n# B\nps 23\nPsalm 23:1-6',
+			[['A', ['Psalm 23']]],
+			[4, 5]
+		],
+		[
+			'overlapping passages, which are not duplicates',
+			'John 3:16\nJohn 3:16-17',
+			[[null, ['John 3:16', 'John 3:16-17']]],
+			[]
+		]
+	])('%s', (_, text, groups, errors) => {
+		expect(passages(text)).toEqual({ groups, errors });
 	});
 
-	it('keeps the parsed ranges on each reference', () => {
-		const { groups } = parseList('Psalm 23', vers);
-		expect(groups[0].refs[0].ranges).toEqual([
-			{
-				start: { book: 'PSA', chapter: 23, verse: 1 },
-				end: { book: 'PSA', chapter: 23, verse: 10 }
-			}
+	it('gives the trimmed line and a message with each error', () => {
+		expect(parseList('John 3:16\n Hezekiah 1:1 \nJn 3:16', bsb).errors).toEqual([
+			{ line: 2, input: 'Hezekiah 1:1', message: 'Unknown book "Hezekiah"' },
+			{ line: 3, input: 'Jn 3:16', message: 'John 3:16 is already listed on line 1' }
 		]);
 	});
 });
 
-describe('parseList: errors', () => {
+describe('parseQuestionList', () => {
 	it.each([
-		['unknown book', 'Hezekiah 1:1', 1, 'Unknown book'],
-		['chapter out of range', 'John 30:1', 1, 'John has 21 chapters'],
-		['reversed range', 'John 3:18-16', 1, 'reversed'],
-		['trailing junk', 'John 3:16a', 1, 'Unexpected'],
-		['line numbers count blank lines', '\n\n# H\n\nJohn 3:99', 5, 'John 3 has 36 verses']
-	])('%s', (_name, text, line, fragment) => {
-		const { errors } = parseList(text, vers);
-		expect(errors).toHaveLength(1);
-		expect(errors[0].line).toBe(line);
-		expect(errors[0].message).toContain(fragment);
+		['numbers and ranges', '5\nQ7\nq 8\n1-3', [5, 7, 8, 1, 2, 3]],
+		[
+			'every form of a range',
+			'Q10-12\nQ20-Q21\n30–31\n 40 — 41 \n4-4',
+			[10, 11, 12, 20, 21, 30, 31, 40, 41, 4]
+		],
+		['a question asked by an earlier line once', '1-3\n2\n3-4', [1, 2, 3, 4]],
+		['the last question', '107', [107]]
+	])('reads %s', (_, text, expected) => {
+		expect(questions(text)).toEqual({ groups: [[null, expected]], errors: [] });
 	});
 
-	it('keeps the raw input, untrimmed of its typing but without surrounding space', () => {
-		const { errors } = parseList('  Hezekiah 1:1  ', vers);
-		expect(errors[0].input).toBe('Hezekiah 1:1');
-	});
-
-	it('keeps parsing after an error', () => {
-		const result = parseList('John 3:16\nbogus\nPsalm 23\nJohn 99:1', vers);
-		expect(result.groups[0].refs.map((r) => r.label)).toEqual(['John 3:16', 'Psalm 23']);
-		expect(result.errors.map((e) => e.line)).toEqual([2, 4]);
-	});
-
-	it('does not let an invalid line create a group', () => {
-		const result = parseList('# Only bad\nbogus', vers);
-		expect(result.groups).toEqual([]);
-		expect(result.errors).toHaveLength(1);
-	});
-});
-
-describe('parseList: duplicates', () => {
-	it('flags the second occurrence', () => {
-		const { groups, errors } = parseList('John 3:16\nPsalm 23\nJohn 3:16', vers);
-		expect(groups[0].refs).toHaveLength(2);
-		expect(errors).toEqual([
-			{ line: 3, input: 'John 3:16', message: expect.stringContaining('line 1') }
+	it('groups by heading, dropping one whose questions were all asked before', () => {
+		expect(questions('1\n# Of God\n4-5\n# Again\n4\n# Of man\n10').groups).toEqual([
+			[null, [1]],
+			['Of God', [4, 5]],
+			['Of man', [10]]
 		]);
 	});
 
-	it('compares normalized references, not typed text', () => {
-		const { errors } = parseList('Psalm 23\nps 23\nPsalms 23', vers);
-		expect(errors.map((e) => e.line)).toEqual([2, 3]);
+	it.each([
+		['0', 'There is no question 0: they run from 1 to 107'],
+		['100-120', 'There is no question 120: they run from 1 to 107'],
+		['5-3', 'The range 5-3 runs backwards'],
+		...['Of God', '1.5', '-3', '1, 2', '3-', 'John 3:16'].map((line) => [
+			line,
+			'Expected a question number or range, such as 5 or 1-10'
+		])
+	])('rejects %s', (line, message) => {
+		expect(parseQuestionList(line, 107)).toEqual({
+			groups: [],
+			errors: [{ line: 1, input: line, message }]
+		});
 	});
 
-	it('flags duplicates across groups', () => {
-		const { groups, errors } = parseList('# A\nJohn 3:16\n# B\nJohn 3:16', vers);
-		expect(errors.map((e) => e.line)).toEqual([4]);
-		expect(groups.map((g) => g.heading)).toEqual(['A']);
+	it('reports a line listed twice', () => {
+		const message = 'Q1-2 is already listed on line 1';
+		expect(parseQuestionList('1-2\nQ1-2', 107).errors).toEqual([
+			{ line: 2, input: 'Q1-2', message }
+		]);
 	});
+});
 
-	it('does not treat different passages as duplicates', () => {
-		expect(parseList('John 3:16\nJohn 3:16-17\nJohn 3:17', vers).errors).toEqual([]);
+describe('countItems', () => {
+	const deck = { translation: 'bsb' } as DeckDefinition;
+
+	it('counts the valid passages, or the questions of a catechism deck', () => {
+		expect(countItems({ ...deck, list: '# A\nJohn 3:16\nNope 1\n\nPsalm 23' })).toBe(2);
+		expect(countItems({ ...deck, catechism: 'wsc', list: '# A\n1-10\n5\nQ12\n200' })).toBe(11);
 	});
 });
 
 describe('preset lists', () => {
-	it.each(
-		(['bsb', 'web', 'kjv', 'lsv'] as const).flatMap((t) => [
-			['ot.txt', t],
-			['nt.txt', t],
-			['romans-road.txt', t]
-		])
-	)('every reference in %s parses against %s verse counts', (file, translation) => {
-		const text = readFileSync(new URL(`../../../presets/${file}`, import.meta.url), 'utf8');
-		const { groups, errors } = parseList(text, versificationFor(translation));
-		expect(errors).toEqual([]);
-		expect(groups.flatMap((g) => g.refs).length).toBeGreaterThan(
-			file === 'romans-road.txt' ? 4 : 10
-		);
-	});
-
-	it('keeps the Romans Road in its learning order, with headings', () => {
-		const text = readFileSync(new URL('../../../presets/romans-road.txt', import.meta.url), 'utf8');
-		const { groups } = parseList(text, versificationFor('kjv'));
-		expect(groups.map((g) => [g.heading, g.refs.map((r) => r.label)])).toEqual([
-			['All have sinned', ['Romans 3:23']],
-			['The wages of sin', ['Romans 6:23']],
-			["God's love", ['Romans 5:8']],
-			['Confess and believe', ['Romans 10:9-10']],
-			['Call on the Lord', ['Romans 10:13']]
-		]);
+	it.each([
+		['ot', 25],
+		['nt', 18],
+		['romans-road', 5]
+	])('%s parses the same in every bundled translation', (file, count) => {
+		const text = readFileSync(new URL(`../../../presets/${file}.txt`, import.meta.url), 'utf8');
+		for (const translation of ['bsb', 'web', 'kjv', 'lsv'] as const) {
+			const { groups, errors } = parseList(text, versificationFor(translation));
+			expect(errors).toEqual([]);
+			expect(groups.flatMap((g): Reference[] => g.items)).toHaveLength(count);
+		}
 	});
 });

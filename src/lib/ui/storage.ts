@@ -1,5 +1,5 @@
 /**
- * Decks, export snapshots and the last translation chosen, in localStorage. Every access is guarded: when storage is blocked
+ * Decks, export snapshots and the last translation chosen, in localStorage. When storage is blocked
  * or full, an in-memory copy keeps the app working for the visit.
  */
 import { parseDeckDefinition, RetiredCatechismError } from '#lib/core/deckdef.ts';
@@ -11,7 +11,6 @@ export interface ExportSnapshot {
 	labels: string[];
 	guids: string[];
 	name: string;
-	translation: TranslationId;
 	at: number;
 }
 
@@ -54,14 +53,19 @@ function remove(key: string): void {
 	}
 }
 
-function keys(): string[] {
-	const all = new Set(memory.keys());
+/** Every stored deck that `load` can read, by name. */
+function listBy<T extends { name: string }>(load: (id: string) => T | null): T[] {
+	const keys = new Set(memory.keys());
 	try {
-		for (let i = 0; i < localStorage.length; i++) all.add(localStorage.key(i)!);
+		for (const key of Object.keys(localStorage)) keys.add(key);
 	} catch {
 		// memory only
 	}
-	return [...all];
+	return [...keys]
+		.filter((key) => key.startsWith(DECK))
+		.map((key) => load(key.slice(DECK.length)))
+		.filter((deck) => deck !== null)
+		.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function loadDeck(id: string): DeckDefinition | null {
@@ -73,11 +77,7 @@ export function loadDeck(id: string): DeckDefinition | null {
 }
 
 export function listDecks(): DeckDefinition[] {
-	return keys()
-		.filter((key) => key.startsWith(DECK))
-		.map((key) => loadDeck(key.slice(DECK.length)))
-		.filter((def) => def !== null)
-		.sort((a, b) => a.name.localeCompare(b.name));
+	return listBy(loadDeck);
 }
 
 /** A saved deck for a catechism the app no longer offers: it can only be deleted. */
@@ -98,11 +98,7 @@ export function loadRetiredDeck(id: string): RetiredDeck | null {
 }
 
 export function listRetiredDecks(): RetiredDeck[] {
-	return keys()
-		.filter((key) => key.startsWith(DECK))
-		.map((key) => loadRetiredDeck(key.slice(DECK.length)))
-		.filter((deck) => deck !== null)
-		.sort((a, b) => a.name.localeCompare(b.name));
+	return listBy(loadRetiredDeck);
 }
 
 /** The names of all saved decks, the retired ones included. */
@@ -156,7 +152,6 @@ export function loadExport(id: string): ExportSnapshot | null {
 		Array.isArray(s.labels) &&
 		Array.isArray(s.guids) &&
 		typeof s.name === 'string' &&
-		typeof s.translation === 'string' &&
 		typeof s.at === 'number';
 	return ok ? s : null;
 }

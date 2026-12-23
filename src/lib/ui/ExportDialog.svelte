@@ -3,6 +3,7 @@
 	import CopyField from './CopyField.svelte';
 	import Modal from './Modal.svelte';
 	import { notice } from './styles.ts';
+	import { count } from './text.ts';
 
 	let {
 		open = $bindable(false),
@@ -14,7 +15,6 @@
 		error: string | null;
 	} = $props();
 
-	const cards = (n: number) => (n === 1 ? '1 card' : `${n} cards`);
 	const changes = $derived(report?.changes);
 </script>
 
@@ -52,17 +52,17 @@
 						<li>Removed: {changes.removedPassages.join(', ')}</li>
 					{/if}
 					<li>
-						{cards(changes.addedNotes)} added, {cards(changes.removedNotes)} removed. Existing cards keep
-						their progress.
+						{count(changes.addedNotes, 'card')} added, {count(changes.removedNotes, 'card')} removed.
+						Existing cards keep their progress.
 					</li>
 				</ul>
 			</section>
 		{/if}
 
-		{#if report.inserted.length}
+		{#if changes.insertedPassages.length}
 			<p>
-				New cards from {report.inserted.join(', ')} may come up out of list order: Anki keeps the order
-				of cards it already has.
+				New cards from {changes.insertedPassages.join(', ')} may come up out of list order: Anki keeps
+				the order of cards it already has.
 			</p>
 		{/if}
 
@@ -78,7 +78,7 @@
 				</ol>
 				<div class="my-2"><CopyField value={report.search} label="Search for the old cards" /></div>
 				<ol start="3" class="list-decimal space-y-1 pl-5">
-					<li>Check that it finds {cards(changes.removedNotes)}.</li>
+					<li>Check that it finds {count(changes.removedNotes, 'card')}.</li>
 					<li>Select them all and delete them.</li>
 				</ol>
 			</section>

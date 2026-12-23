@@ -9,8 +9,7 @@ export interface Translation {
 	/** e.g. "Berean Standard Bible", shown in the picker. */
 	name: string;
 	/**
-	 * Set when the text is not bundled under static/text/ but fetched at build time, verse by verse
-	 * (the ESV, through the same-origin proxy; see sources/esv.ts).
+	 * The text is not bundled under static/text/ but fetched verse by verse (sources/esv.ts).
 	 */
 	remote?: true;
 	/** Notice the publisher requires wherever the text is shown, e.g. in the deck description. */
@@ -39,7 +38,7 @@ export const TRANSLATIONS: Record<TranslationId, Translation> = {
 		remote: true,
 		link: 'https://www.esv.org',
 		copyright:
-			'ESV® Bible (The Holy Bible, English Standard Version®), copyright © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.'
+			'Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), copyright © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.'
 	}
 };
 

@@ -178,8 +178,14 @@ export function verseLabel(ref: VerseRef): string {
 	return `${name} ${ref.chapter}:${ref.verse}`;
 }
 
-/** Whether the verse lies within the range, ends included. */
-export function inRange(range: RefRange, ref: VerseRef): boolean {
-	const at = (v: VerseRef) => v.chapter * 1000 + v.verse; // verses per chapter stay under 1000
-	return at(range.start) <= at(ref) && at(ref) <= at(range.end);
+/** Every verse of the range, in order. Verses the translation omits are included. */
+export function versesIn({ start, end }: RefRange, versification: Versification): VerseRef[] {
+	const verses: VerseRef[] = [];
+	for (let chapter = start.chapter; chapter <= end.chapter; chapter++) {
+		const last = chapter === end.chapter ? end.verse : versification[start.book][chapter - 1];
+		for (let verse = chapter === start.chapter ? start.verse : 1; verse <= last; verse++) {
+			verses.push({ book: start.book, chapter, verse });
+		}
+	}
+	return verses;
 }

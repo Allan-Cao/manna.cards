@@ -1,69 +1,47 @@
-/**
- * The browser side of the core: fetching the Bible and catechism texts, writing the .apkg,
- * saving files. The ESV is fetched verse by verse instead (esv.ts).
- */
+/** The browser side of the core: fetching the texts, writing the .apkg, saving files. */
 import { asset } from '$app/paths';
 import type { AssetPath } from '$app/types';
 import { writeApkg } from '#lib/core/anki/apkg.ts';
-import { buildDeck, type LoadBooks, type LoadCatechism } from '#lib/core/build.ts';
-import type { CatechismId, CatechismText } from '#lib/core/catechisms.ts';
+import { buildDeck, type Loaders } from '#lib/core/build.ts';
+import type { CatechismText } from '#lib/core/catechisms.ts';
 import { cleanDeckName } from '#lib/core/deckdef.ts';
 import { cleanupSearch, diffExport } from '#lib/core/diff.ts';
-import { insertedPassages } from '#lib/core/editor.ts';
 import type { BookText, DeckDefinition } from '#lib/core/model.ts';
-import { TRANSLATIONS } from '#lib/core/translations.ts';
 import type { SqlJsStatic } from 'sql.js';
 import { loadEsv } from './esv.ts';
 import { loadExport, saveExport } from './storage.ts';
 
-const books = new Map<string, Promise<BookText>>();
+const files = new Map<string, Promise<unknown>>();
 
-/** `path` is built from a translation and book id, so the type checker cannot list it. */
-function loadBook(path: string): Promise<BookText> {
-	let book = books.get(path);
-	if (!book) {
-		book = fetch(asset(path as AssetPath)).then((response) => {
-			if (!response.ok) throw new Error(`Could not load the Bible text (${response.status})`);
-			return response.json() as Promise<BookText>;
+/** A static text file, fetched once. `path` is built from ids, so the type checker cannot list it. */
+function loadJson<T>(path: string, what: string): Promise<T> {
+	let file = files.get(path) as Promise<T> | undefined;
+	if (!file) {
+		file = fetch(asset(path as AssetPath)).then((response) => {
+			if (!response.ok) throw new Error(`Could not load the ${what} (${response.status})`);
+			return response.json();
 		});
-		book.catch(() => books.delete(path)); // try again next time
-		books.set(path, book);
+		file.catch(() => files.delete(path)); // try again next time
+		files.set(path, file);
 	}
-	return book;
+	return file;
 }
 
 /** `wanted` says whether the build is still needed, so that a replaced one fetches no ESV text. */
-export function booksLoader(wanted: () => boolean = () => true): LoadBooks {
-	return async (translation, ids, refs) => {
-		if (TRANSLATIONS[translation].remote) {
-			if (!__ESV_ENABLED__)
-				throw new Error(`The ${TRANSLATIONS[translation].short} is not available here.`);
-			return loadEsv(refs, wanted);
-		}
-		return Object.fromEntries(
-			await Promise.all(
-				ids.map(async (id) => [id, await loadBook(`text/${translation}/${id}.json`)])
-			)
-		);
+export function loaders(wanted: () => boolean = () => true): Loaders {
+	return {
+		async books(translation, ids, refs) {
+			if (translation === 'esv') {
+				if (!__ESV_ENABLED__) throw new Error('The ESV is not available here.');
+				return loadEsv(refs, wanted);
+			}
+			const load = (id: string) =>
+				loadJson<BookText>(`text/${translation}/${id}.json`, 'Bible text');
+			return Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await load(id)])));
+		},
+		catechism: (id) => loadJson<CatechismText>(`catechisms/${id}.json`, 'catechism')
 	};
 }
-
-export const loadBooks: LoadBooks = booksLoader();
-
-const catechisms = new Map<CatechismId, Promise<CatechismText>>();
-
-export const loadCatechism: LoadCatechism = (id) => {
-	let text = catechisms.get(id);
-	if (!text) {
-		text = fetch(asset(`catechisms/${id}.json` as AssetPath)).then((response) => {
-			if (!response.ok) throw new Error(`Could not load the catechism (${response.status})`);
-			return response.json() as Promise<CatechismText>;
-		});
-		text.catch(() => catechisms.delete(id)); // try again next time
-		catechisms.set(id, text);
-	}
-	return text;
-};
 
 let sql: Promise<SqlJsStatic> | undefined;
 
@@ -90,7 +68,7 @@ export function downloadFile(name: string, data: BlobPart, type: string): void {
 	setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** Saves the deck definition as a .json file that the home page can open again. */
+/** A .json file that the home page can open again. */
 export function downloadDeckFile(def: DeckDefinition): void {
 	downloadFile(fileName(def.name, 'json'), JSON.stringify(def, null, '\t'), 'application/json');
 }
@@ -99,8 +77,6 @@ export interface ExportReport {
 	fileName: string;
 	changes: ReturnType<typeof diffExport>;
 	search: string;
-	/** Passages added in front of cards already in Anki. */
-	inserted: string[];
 	/** The name the deck had at the previous export, when it differs. */
 	renamedFrom: string | null;
 }
@@ -108,10 +84,7 @@ export interface ExportReport {
 /** Builds and downloads the package for `def` (revision already bumped) and records the export. */
 export async function exportDeck(def: DeckDefinition): Promise<ExportReport> {
 	const exportedAt = Math.floor(Date.now() / 1000);
-	const [result, SQL] = await Promise.all([
-		buildDeck(def, loadBooks, exportedAt, loadCatechism),
-		loadSql()
-	]);
+	const [result, SQL] = await Promise.all([buildDeck(def, loaders(), exportedAt), loadSql()]);
 	if (result.errors.length)
 		throw new Error('Some lines of the list have mistakes. Fix them first.');
 	if (result.limitErrors.length) throw new Error(result.limitErrors.join(' '));
@@ -124,16 +97,15 @@ export async function exportDeck(def: DeckDefinition): Promise<ExportReport> {
 
 	const previous = loadExport(def.id);
 	const next = {
-		labels: result.labels,
+		labels: result.groups.flatMap((g) => g.items).map((section) => section.label),
 		guids: result.build.notes.map((n) => n.guid)
 	};
 	const deckName = result.build.deckName;
-	saveExport(def.id, { ...next, name: deckName, translation: def.translation, at: Date.now() });
+	saveExport(def.id, { ...next, name: deckName, at: Date.now() });
 	return {
 		fileName: name,
 		changes: diffExport(previous, next),
 		search: cleanupSearch(def),
-		inserted: insertedPassages(previous?.labels ?? null, next.labels),
 		renamedFrom: previous && previous.name !== deckName ? previous.name : null
 	};
 }

@@ -1,9 +1,10 @@
 /**
- * Shared types for the core. Types only: no logic lives here.
+ * Shared types for the core.
  *
- * The pipeline is: list text -> References -> Passages -> Units -> NoteSpecs -> .apkg
+ * The pipeline: list text -> Groups (list.ts) -> Sections of Items and Cards (cards.ts) -> NoteSpecs -> .apkg
  */
 
+import type { FIELD_NAMES } from './anki/notetype.ts';
 import type { CatechismId } from './catechisms.ts';
 
 export type TranslationId = 'bsb' | 'web' | 'kjv' | 'lsv' | 'esv';
@@ -25,7 +26,7 @@ export interface RefRange {
 
 /** One entry of a deck's list, e.g. "John 14:1-3, 6". */
 export interface Reference {
-	/** Normalized display form: full book name, e.g. "Psalm 23" or "John 14:1-3, 6". */
+	/** Normalized: full book name, e.g. "Psalm 23". */
 	label: string;
 	ranges: RefRange[];
 }
@@ -43,13 +44,13 @@ export interface ListError {
 	message: string;
 }
 
-/** References under one `#` heading of the list text. `heading` is null before the first heading. */
-export interface Group {
+/** What stands under one `#` heading of the list. `heading` is null before the first heading. */
+export interface Group<T> {
 	heading: string | null;
-	refs: Reference[];
+	items: T[];
 }
 
-/** One printed line of a verse. Prose verses have a single line with indent 0. */
+/** One printed line of a verse or answer. Prose has a single line with indent 0. */
 export interface Line {
 	text: string;
 	/** Poetry indent level. 0 for prose and for first-level poetry lines. */
@@ -58,21 +59,8 @@ export interface Line {
 	paragraph?: true;
 	/** Set when the line is a liturgical marker such as "Selah". */
 	selah?: true;
-}
-
-export interface Verse {
-	ref: VerseRef;
-	lines: Line[];
-	/** Psalm superscription, attached to the first verse of the psalm. */
-	title?: string;
-	/** Set when this translation leaves the verse out (lines is then empty). */
-	omitted?: true;
-}
-
-export interface Passage {
-	ref: Reference;
-	translation: TranslationId;
-	verses: Verse[];
+	/** Set on a psalm title shown as a lead-in. */
+	title?: true;
 }
 
 /** Bible text for one book as stored in static/text/{translation}/{BOOK}.json. */
@@ -86,6 +74,7 @@ export interface BookText {
 export interface StoredVerse {
 	v: number;
 	lines: Line[];
+	/** Psalm superscription, on the first verse of the psalm. */
 	title?: string;
 }
 
@@ -122,40 +111,21 @@ export interface DeckDefinition {
 	revision: number;
 }
 
-/** The part of a verse asked by one card. Most verses are a single unit. */
-export interface Unit {
-	verse: VerseRef;
-	/** 0-based position within the verse. */
-	index: number;
-	/** Number of units the verse was split into. */
-	count: number;
-	lines: Line[];
-}
-
-/** The note type's fields. This list is frozen: changing it breaks updates for existing users. */
-export interface NoteFields {
-	Reference: string;
-	Context: string;
-	Answer: string;
-	Hint: string;
-	Info: string;
-}
-
 export interface NoteSpec {
-	/** Stable identity. Derived from deck id, translation, verse and unit index, never from text. */
+	/** Anki's identity for the note. Never derived from text, or a correction would lose progress. */
 	guid: string;
-	/** 0-based position in the deck. New cards are introduced in this order. */
-	order: number;
-	tags: string[];
-	fields: NoteFields;
+	/** Field HTML. */
+	fields: Record<(typeof FIELD_NAMES)[number], string>;
 }
 
 export interface DeckBuild {
-	deckId: string;
 	deckName: string;
+	/** New cards are introduced in this order. */
 	notes: NoteSpec[];
+	/** Put on every note. */
+	tag: string;
 	/** Unix time in seconds. Used as every note's modification time. */
 	exportedAt: number;
-	/** Deck description (HTML), shown on the deck's overview screen. Absent: none. */
+	/** Deck description (HTML), shown on the deck's overview screen. */
 	description?: string;
 }

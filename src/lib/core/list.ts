@@ -1,42 +1,82 @@
 /**
- * Parses a deck's list text: one reference per line, `#` lines start a group.
+ * Parses a deck's list text: one passage or question range per line, `#` lines start a group.
  * Invalid lines become errors with 1-based line numbers; parsing carries on past them.
  */
 
-import type { Group, ListError, Versification } from './model.ts';
+import { CATECHISMS } from './catechisms.ts';
+import type { DeckDefinition, Group, ListError, Reference, Versification } from './model.ts';
 import { parseReference } from './refs.ts';
+import { versificationFor } from './versification.ts';
 
-export function parseList(
-	text: string,
-	versification: Versification
-): { groups: Group[]; errors: ListError[] } {
-	const groups: Group[] = [];
+interface List<T> {
+	/** Never empty: a heading with nothing under it is dropped. */
+	groups: Group<T>[];
+	errors: ListError[];
+}
+
+function parseLines<T extends { label: string }>(text: string, parse: (line: string) => T) {
+	const groups: Group<T>[] = [{ heading: null, items: [] }];
 	const errors: ListError[] = [];
-	const seen = new Map<string, number>(); // normalized label -> line it first appeared on
-	let current: Group = { heading: null, refs: [] };
+	const seen = new Map<string, number>(); // label -> line it first appeared on
 
-	const lines = text.split(/\r?\n/);
-	for (let i = 0; i < lines.length; i++) {
-		const input = lines[i].trim();
+	text.split(/\r?\n/).forEach((raw, i) => {
+		const input = raw.trim();
 		const line = i + 1;
-		if (!input) continue;
-
 		if (input.startsWith('#')) {
-			if (current.refs.length > 0) groups.push(current);
-			current = { heading: input.replace(/^#+/, '').trim(), refs: [] };
-			continue;
+			groups.push({ heading: input.replace(/^#+/, '').trim(), items: [] });
+		} else if (input) {
+			try {
+				const item = parse(input);
+				const first = seen.get(item.label);
+				if (first) throw new Error(`${item.label} is already listed on line ${first}`);
+				seen.set(item.label, line);
+				groups.at(-1)!.items.push(item);
+			} catch (e) {
+				errors.push({ line, input, message: (e as Error).message });
+			}
 		}
+	});
+	return { groups: groups.filter((g) => g.items.length), errors };
+}
 
-		try {
-			const ref = parseReference(input, versification);
-			const first = seen.get(ref.label);
-			if (first !== undefined) throw new Error(`${ref.label} is already listed on line ${first}`);
-			seen.set(ref.label, line);
-			current.refs.push(ref);
-		} catch (e) {
-			errors.push({ line, input, message: e instanceof Error ? e.message : String(e) });
-		}
+export function parseList(text: string, versification: Versification): List<Reference> {
+	return parseLines(text, (line) => parseReference(line, versification));
+}
+
+/**
+ * Question numbers or ranges, 1 to `count`: `5`, `1-10`, `Q5`, `Q1-10`. A question that an
+ * earlier line asked already is left out.
+ */
+export function parseQuestionList(text: string, count: number): List<number> {
+	const { groups, errors } = parseLines(text, (line) => parseQuestions(line, count));
+	const asked = new Set<number>();
+	const numbers = groups.map(({ heading, items }) => ({
+		heading,
+		items: items.flatMap((range) => range.numbers).filter((n) => !asked.has(n) && asked.add(n))
+	}));
+	return { groups: numbers.filter((g) => g.items.length), errors };
+}
+
+function parseQuestions(line: string, count: number): { label: string; numbers: number[] } {
+	const match = /^q?\s*(\d+)(?:\s*[-–—]\s*q?\s*(\d+))?$/i.exec(line);
+	if (!match) throw new Error('Expected a question number or range, such as 5 or 1-10');
+	const first = Number(match[1]);
+	const last = Number(match[2] ?? first);
+	for (const n of [first, last]) {
+		if (n < 1 || n > count)
+			throw new Error(`There is no question ${n}: they run from 1 to ${count}`);
 	}
-	if (current.refs.length > 0) groups.push(current);
-	return { groups, errors };
+	if (last < first) throw new Error(`The range ${first}-${last} runs backwards`);
+	return {
+		label: first === last ? `Q${first}` : `Q${first}-${last}`,
+		numbers: Array.from({ length: last - first + 1 }, (_, i) => first + i)
+	};
+}
+
+/** How many passages, or questions in a catechism deck, the list holds. Invalid lines do not count. */
+export function countItems({ list, catechism, translation }: DeckDefinition): number {
+	const { groups }: List<unknown> = catechism
+		? parseQuestionList(list, CATECHISMS[catechism].count)
+		: parseList(list, versificationFor(translation));
+	return groups.reduce((n, g) => n + g.items.length, 0);
 }

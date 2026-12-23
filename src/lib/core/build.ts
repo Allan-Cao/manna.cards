@@ -1,15 +1,13 @@
 /**
- * The whole path from a deck definition to the notes of one export, without I/O:
- * list text -> groups of References -> Passages -> NoteSpecs, or for a catechism deck
- * list text -> question numbers -> questions -> NoteSpecs (questions.ts).
- * The caller supplies the loaders, writes the package (anki/apkg.ts) and bumps `def.revision`.
+ * The whole path from a deck definition to the notes of one export. The caller supplies the text
+ * loaders, writes the package (anki/apkg.ts) and bumps `def.revision`.
  */
 
-import { makeNotes } from './cards.ts';
+import { makeNotes, planPassages, planQuestions, type Section } from './cards.ts';
 import { CATECHISMS, type CatechismId, type CatechismText } from './catechisms.ts';
 import { cleanDeckName } from './deckdef.ts';
-import { parseList } from './list.ts';
-import { escapeHtml } from './render.ts';
+import { revisionTag } from './diff.ts';
+import { parseList, parseQuestionList } from './list.ts';
 import type {
 	BookId,
 	BookText,
@@ -17,126 +15,74 @@ import type {
 	DeckDefinition,
 	Group,
 	ListError,
-	Passage,
 	Reference,
 	TranslationId
 } from './model.ts';
-import {
-	makeQuestionNotes,
-	parseQuestionList,
-	planQuestions,
-	type PlannedQuestionGroup
-} from './questions.ts';
+import { escapeHtml } from './render.ts';
 import { checkEsvLimits, esvVersesNeeded } from './sources/esv.ts';
-import { booksNeeded, passageFromBooks } from './sources/static.ts';
 import { TRANSLATIONS } from './translations.ts';
 import { versificationFor } from './versification.ts';
 
-/**
- * Loads the text a deck needs. A bundled translation is loaded by whole book (`bookIds`); a remote
- * one (the ESV) by verse, from `refs` (see sources/esv.ts), and may hold only those verses.
- */
-export type LoadBooks = (
-	translation: TranslationId,
-	bookIds: BookId[],
-	refs: Reference[]
-) => Promise<Record<BookId, BookText>>;
-
-export type LoadCatechism = (id: CatechismId) => Promise<CatechismText>;
-
-const noCatechisms: LoadCatechism = () =>
-	Promise.reject(new Error('No catechism loader was given to build this catechism deck'));
+export interface Loaders {
+	/** Bundled text is loaded by whole book; the ESV by verse, so it may hold only those of `refs`. */
+	books: (
+		translation: TranslationId,
+		bookIds: BookId[],
+		refs: Reference[]
+	) => Promise<Record<BookId, BookText>>;
+	catechism: (id: CatechismId) => Promise<CatechismText>;
+}
 
 export interface BuildResult {
 	build: DeckBuild;
-	/** Scripture decks only (empty for a catechism deck). */
-	groups: Group[];
-	/** In deck order, for the preview. Scripture decks only. */
-	passages: Passage[];
-	/** Catechism decks only (empty for a scripture deck): the questions, by heading. */
-	questions: PlannedQuestionGroup[];
-	/**
-	 * What the export snapshot records: passage labels, or question references ("WSC 1", one per
-	 * question however many parts its answer has).
-	 */
-	labels: string[];
+	/** Every passage or question of the list with its cards, by heading. */
+	groups: Group<Section>[];
 	/** Invalid list lines. The valid lines are still built. */
 	errors: ListError[];
-	/**
-	 * Verse keys ("JHN.3.16"), or question keys ("wsc:12"), whose saved breaks no longer match the
-	 * text, so automatic breaks were used.
-	 */
-	staleBreaks: string[];
-	/**
-	 * Errors about the whole deck rather than a line: Crossway's ESV limits (500 verses, half a
-	 * book). When there are any, no text was loaded and the build has no notes.
-	 */
+	/** Crossway's ESV limits, when the deck passes them. Then no text is loaded and nothing is built. */
 	limitErrors: string[];
 }
 
 export async function buildDeck(
 	def: DeckDefinition,
-	loadBooks: LoadBooks,
-	exportedAt: number,
-	loadCatechism: LoadCatechism = noCatechisms
+	load: Loaders,
+	exportedAt: number
 ): Promise<BuildResult> {
-	const deckName = cleanDeckName(def.name);
-	if (def.catechism) {
-		const id = def.catechism;
-		const { groups, errors } = parseQuestionList(def.list, CATECHISMS[id].count);
-		const questions = groups.length
-			? planQuestions(id, await loadCatechism(id), groups, def.breaks)
-			: [];
-		const notes = makeQuestionNotes(def, questions);
-		const planned = questions.flatMap((g) => g.questions);
-		const { credit } = CATECHISMS[id];
-		return {
-			build: {
-				deckId: def.id,
-				deckName,
-				notes,
-				exportedAt,
-				...(credit && { description: escapeHtml(credit) })
-			},
-			groups: [],
-			passages: [],
-			questions,
-			labels: planned.map((q) => q.reference),
-			errors,
-			staleBreaks: planned.filter((q) => q.stale).map((q) => q.key),
-			limitErrors: []
-		};
-	}
+	let groups: Group<Section>[] = [];
+	let errors: ListError[];
+	let limitErrors: string[] = [];
+	let description: string | undefined;
 
-	const versification = versificationFor(def.translation);
-	const { copyright, link } = TRANSLATIONS[def.translation];
-	const notice = copyright && {
-		description: link ? `${copyright}<br><a href="${link}">${link}</a>` : copyright
-	};
-	const { groups, errors } = parseList(def.list, versification);
-	const refs = groups.flatMap((g) => g.refs);
-	if (def.translation === 'esv') {
-		const limitErrors = checkEsvLimits(esvVersesNeeded(refs, versification), versification);
-		if (limitErrors.length) {
-			const build = { deckId: def.id, deckName, notes: [], exportedAt, ...notice };
-			return {
-				build,
-				groups,
-				passages: [],
-				questions: [],
-				labels: [],
-				errors,
-				staleBreaks: [],
-				limitErrors
-			};
+	if (def.catechism) {
+		const { count, credit } = CATECHISMS[def.catechism];
+		const list = parseQuestionList(def.list, count);
+		errors = list.errors;
+		description = credit && escapeHtml(credit);
+		if (list.groups.length) {
+			groups = planQuestions(def, def.catechism, list.groups, await load.catechism(def.catechism));
+		}
+	} else {
+		const { copyright, link } = TRANSLATIONS[def.translation];
+		const versification = versificationFor(def.translation);
+		const list = parseList(def.list, versification);
+		errors = list.errors;
+		description = copyright && `${copyright}<br><a href="${link}">${link}</a>`;
+		const refs = list.groups.flatMap((g) => g.items);
+		if (def.translation === 'esv') {
+			limitErrors = checkEsvLimits(esvVersesNeeded(refs, versification), versification);
+		}
+		if (!limitErrors.length) {
+			const bookIds = [...new Set(refs.map((ref) => ref.ranges[0].start.book))];
+			const books = await load.books(def.translation, bookIds, refs);
+			groups = planPassages(def, list.groups, books, versification);
 		}
 	}
-	const books = await loadBooks(def.translation, booksNeeded(refs), refs);
-	// Remote text holds only the verses fetched, so chapter lengths come from the versification.
-	const lengths = TRANSLATIONS[def.translation].remote ? versification : undefined;
-	const passages = refs.map((ref) => passageFromBooks(ref, def.translation, books, lengths));
-	const { notes, staleBreaks } = makeNotes(def, passages);
-	const build = { deckId: def.id, deckName, notes, exportedAt, ...notice };
-	const labels = passages.map((p) => p.ref.label);
-	return { build, groups, passages, questions: [], labels, errors, staleBreaks, limitErrors: [] };
+	const build: DeckBuild = {
+		deckName: cleanDeckName(def.name),
+		notes: makeNotes(groups),
+		tag: revisionTag(def),
+		exportedAt,
+		description
+	};
+	return { build, groups, errors, limitErrors };
 }

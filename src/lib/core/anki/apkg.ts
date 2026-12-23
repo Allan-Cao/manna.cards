@@ -1,24 +1,16 @@
 /**
- * Writes a DeckBuild as a legacy Anki package (.apkg): a zip holding `collection.anki2`
- * (SQLite, collection schema 11) and a `media` file with `{}`.
+ * Writes a DeckBuild as a legacy Anki package (.apkg): a zip holding `collection.anki2` (SQLite,
+ * collection schema 11) and a `media` file with `{}`. The same build gives the same bytes.
  *
- * Re-import contract: Anki matches incoming notes to existing ones by guid. With the default
- * import options ("update notes: if newer"), a note whose `mod` is later than the copy in the
- * collection has its fields and tags replaced in place, and its cards keep their scheduling.
- * So guids must be stable and every note's `mod` is the export time.
- *
- * Verified with Anki 26.09 (scripts/anki-import-check.py): Anki matches the deck by name and
- * gives it its own id, so the numeric deck id written here only has to be unique in the package.
- * A renamed deck becomes a second deck: existing cards stay where they are, new cards go to the
- * new name. Existing cards are never touched on import, so an existing new card keeps the `due`
- * it was first imported with even if its `order` changes in a later export.
- *
- * The writer is pure: the same build gives the same bytes. It takes the initialized sql.js module
- * so the core never loads WASM itself.
+ * What Anki does on import (26.09, checked by scripts/anki-import-check.py):
+ * - Notes are matched by guid. One with a later `mod` has its fields and tags replaced in place,
+ *   and its cards keep their scheduling. Existing cards are never touched, not even their order.
+ * - Decks are matched by name and get their own id. A renamed deck becomes a second deck, which
+ *   takes the new cards; existing cards stay where they are.
  */
 import { strToU8, zipSync } from 'fflate';
 import type { Database, SqlJsStatic } from 'sql.js';
-import type { DeckBuild, NoteSpec } from '../model.ts';
+import type { DeckBuild } from '../model.ts';
 import { FIELD_NAMES, MODEL_ID, noteTypeJson } from './notetype.ts';
 
 const SCHEMA = `
@@ -55,41 +47,19 @@ CREATE INDEX ix_revlog_cid on revlog (cid);
 CREATE INDEX ix_notes_csum on notes (csum);
 `;
 
-const DEFAULT_DECK_ID = 1;
-const DEFAULT_CONF_ID = 1;
+/** Id of Anki's own Default deck and Default preset. */
+const DEFAULT_ID = 1;
+/** Every package uses the same id, as Anki matches decks by name. */
+const DECK_ID = 1700000000200;
 /**
- * Id of the "manna.cards" deck options preset. Keep it: Anki matches presets by id on import,
- * creates one it has not seen and never updates it afterwards, so a user's own changes to the
- * preset are safe, and a new id would leave every user with a second copy. (1700000000123 was the
- * id while the preset allowed 5 new cards a day; the new id is what moves those decks to 3.) It is
- * in the millisecond-timestamp range because ids below that (such as the Default preset's 1) are
- * mapped onto the user's existing Default preset. Anki only imports the preset, and puts the deck
- * on it, when the user turns on "Import any deck presets".
+ * Id of the "manna.cards" deck options preset. Keep it: Anki matches presets by id, creates one it
+ * has not seen and never updates it afterwards. So a user's own changes are safe, and changing the
+ * preset takes a new id, which leaves users with both. Ids below the millisecond-timestamp range
+ * are mapped onto the user's Default preset. Imported only with "Import any deck presets" on.
  */
 export const MANNA_CONF_ID = 1700000000124;
-export const MANNA_CONF_NAME = 'manna.cards';
-/** New cards a day in the manna.cards preset. Anki's own default is 20. */
-export const MANNA_NEW_PER_DAY = 3;
 
-/**
- * Numeric Anki deck id for a DeckDefinition id: a 53-bit string hash (cyrb53) folded into
- * [2^40, 2^41), well away from the Default deck (1) and from millisecond-timestamp ids.
- */
-export function ankiDeckId(deckId: string): number {
-	let h1 = 0xdeadbeef;
-	let h2 = 0x41c6ce57;
-	for (let i = 0; i < deckId.length; i++) {
-		const ch = deckId.charCodeAt(i);
-		h1 = Math.imul(h1 ^ ch, 2654435761);
-		h2 = Math.imul(h2 ^ ch, 1597334677);
-	}
-	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-	const hash = 4294967296 * (2097151 & h2) + (h1 >>> 0);
-	return 2 ** 40 + (hash % 2 ** 40);
-}
-
-function deckJson(id: number, name: string, mod: number, desc = '', confId = DEFAULT_CONF_ID) {
+function deckJson(id: number, name: string, mod: number, desc = '', confId = DEFAULT_ID) {
 	return {
 		id,
 		name,
@@ -109,7 +79,7 @@ function deckJson(id: number, name: string, mod: number, desc = '', confId = DEF
 	};
 }
 
-function deckConfJson(id = DEFAULT_CONF_ID, name = 'Default', mod = 0, perDay = 20) {
+function deckConfJson(id: number, name: string, mod: number, perDay: number) {
 	return {
 		id,
 		name,
@@ -135,10 +105,9 @@ function deckConfJson(id = DEFAULT_CONF_ID, name = 'Default', mod = 0, perDay = 
 
 function writeCollection(db: Database, build: DeckBuild): void {
 	const t = build.exportedAt;
-	const did = ankiDeckId(build.deckId);
 	const conf = {
-		activeDecks: [did],
-		curDeck: did,
+		activeDecks: [DECK_ID],
+		curDeck: DECK_ID,
 		curModel: MODEL_ID,
 		newSpread: 0,
 		nextPos: build.notes.length,
@@ -152,106 +121,54 @@ function writeCollection(db: Database, build: DeckBuild): void {
 		schedVer: 2
 	};
 	const decks = {
-		[DEFAULT_DECK_ID]: deckJson(DEFAULT_DECK_ID, 'Default', t),
-		[did]: deckJson(did, build.deckName, t, build.description, MANNA_CONF_ID)
+		[DEFAULT_ID]: deckJson(DEFAULT_ID, 'Default', t),
+		[DECK_ID]: deckJson(DECK_ID, build.deckName, t, build.description, MANNA_CONF_ID)
 	};
 	db.run('INSERT INTO col VALUES (1, ?, ?, ?, 11, 0, 0, 0, ?, ?, ?, ?, ?)', [
 		t,
 		t * 1000,
 		t * 1000,
 		JSON.stringify(conf),
-		JSON.stringify({ [MODEL_ID]: noteTypeJson(did) }),
+		JSON.stringify({ [MODEL_ID]: noteTypeJson(DECK_ID) }),
 		JSON.stringify(decks),
 		JSON.stringify({
-			[DEFAULT_CONF_ID]: deckConfJson(),
-			[MANNA_CONF_ID]: deckConfJson(MANNA_CONF_ID, MANNA_CONF_NAME, t, MANNA_NEW_PER_DAY)
+			[DEFAULT_ID]: deckConfJson(DEFAULT_ID, 'Default', 0, 20),
+			[MANNA_CONF_ID]: deckConfJson(MANNA_CONF_ID, 'manna.cards', t, 3)
 		}),
 		'{}'
 	]);
 }
 
-/** Sort field text: the Reference with any markup removed and escapeHtml undone, as Anki stores it. */
-function sortField(html: string): string {
-	return html
-		.replace(/<[^>]*>/g, '')
-		.replace(/&lt;/g, '<')
-		.replace(/&gt;/g, '>')
-		.replace(/&quot;/g, '"')
-		.replace(/&amp;/g, '&')
-		.trim();
-}
-
-function formatTags(tags: string[]): string {
-	for (const tag of tags) {
-		if (tag === '' || /\s/.test(tag)) throw new Error(`Invalid tag ${JSON.stringify(tag)}`);
-	}
-	return tags.length ? ` ${tags.join(' ')} ` : '';
-}
-
-function validate(notes: NoteSpec[]): void {
-	const guids = new Set<string>();
-	const orders = new Set<number>();
-	for (const n of notes) {
-		if (guids.has(n.guid)) throw new Error(`Duplicate guid ${n.guid}`);
-		if (!Number.isSafeInteger(n.order) || n.order < 0) throw new Error(`Invalid order ${n.order}`);
-		if (orders.has(n.order)) throw new Error(`Duplicate order ${n.order}`);
-		guids.add(n.guid);
-		orders.add(n.order);
-	}
-}
-
 /**
- * Note and card ids are `exportedAt * 1000 + order`: millisecond-style like Anki's own ids,
- * increasing in order, and the same for the same build. They only need to be unique within the
- * package; Anki matches notes by guid and gives an incoming note a fresh id if its id is taken.
+ * Note and card ids are `exportedAt * 1000 + position`: like Anki's own, and increasing in order.
+ * They only need to be unique within the package, as Anki replaces an id that is taken.
  */
-function writeNotes(db: Database, build: DeckBuild): void {
-	validate(build.notes);
-	const t = build.exportedAt;
-	const did = ankiDeckId(build.deckId);
-	const notes = [...build.notes].sort((a, b) => a.order - b.order);
+function writeNotes(db: Database, { notes, tag, exportedAt }: DeckBuild): void {
+	if (new Set(notes.map((n) => n.guid)).size < notes.length) throw new Error('Duplicate guid');
 	const insertNote = db.prepare("INSERT INTO notes VALUES (?, ?, ?, ?, -1, ?, ?, ?, 0, 0, '')");
 	const insertCard = db.prepare(
 		"INSERT INTO cards VALUES (?, ?, ?, 0, ?, -1, 0, 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, '')"
 	);
-	try {
-		for (const n of notes) {
-			const id = t * 1000 + n.order;
-			const flds = FIELD_NAMES.map((name) => n.fields[name]).join('\x1f');
-			insertNote.run([
-				id,
-				n.guid,
-				MODEL_ID,
-				t,
-				formatTags(n.tags),
-				flds,
-				sortField(n.fields.Reference)
-			]);
-			insertCard.run([id, id, did, t, n.order]);
-		}
-	} finally {
-		insertNote.free();
-		insertCard.free();
-	}
+	notes.forEach(({ guid, fields }, i) => {
+		const id = exportedAt * 1000 + i;
+		const flds = FIELD_NAMES.map((name) => fields[name]).join('\x1f');
+		insertNote.run([id, guid, MODEL_ID, exportedAt, ` ${tag} `, flds, fields.Reference]);
+		insertCard.run([id, id, DECK_ID, exportedAt, i]);
+	});
 }
 
 export function writeApkg(build: DeckBuild, SQL: SqlJsStatic): Uint8Array {
 	const db = new SQL.Database();
-	let collection: Uint8Array;
 	try {
 		db.run(SCHEMA);
 		writeCollection(db, build);
 		writeNotes(db, build);
-		collection = db.export();
+		const mtime = new Date(build.exportedAt * 1000);
+		return zipSync({
+			'collection.anki2': [db.export(), { mtime }],
+			media: [strToU8('{}'), { mtime }]
+		});
 	} finally {
 		db.close();
 	}
-	const mtime = new Date(build.exportedAt * 1000);
-	return zipSync(
-		{
-			'collection.anki2': [collection, { mtime }],
-			media: [strToU8('{}'), { mtime }]
-		},
-		{ level: 6 }
-	);
 }
