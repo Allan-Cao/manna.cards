@@ -110,7 +110,7 @@
 		fileError = '';
 		try {
 			const def = parseDeckDefinition(JSON.parse(await file.text()));
-			goto(resolve(`/open#${await encodeShare(def)}`));
+			goto(resolve(`/open#${encodeShare(def)}`));
 		} catch (e) {
 			if (e instanceof RetiredCatechismError) {
 				fileError = `${file.name}: ${e.message}`;

@@ -17,9 +17,9 @@
 	/** Set when the link is for a catechism the app no longer offers: a new link would not help. */
 	let retired = $state(false);
 
-	onMount(async () => {
+	onMount(() => {
 		try {
-			incoming = await decodeShare(location.hash.slice(1));
+			incoming = decodeShare(location.hash.slice(1));
 			mine = loadDeck(incoming.id);
 		} catch (e) {
 			retired = e instanceof RetiredCatechismError;

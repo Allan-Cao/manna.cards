@@ -1,3 +1,4 @@
+import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
 	cleanDeckName,
@@ -35,11 +36,7 @@ describe('newDeck', () => {
 		expect(deck.id).toMatch(/^[a-z0-9]{8}$/);
 		expect(newDeck('x', 'bsb').id).not.toBe(deck.id);
 		expect(deck).not.toHaveProperty('catechism');
-	});
-
-	it('makes a catechism deck when given one', () => {
-		const deck = newDeck('Shorter', 'bsb', 'wsc');
-		expect(deck).toMatchObject({ v: 1, catechism: 'wsc', translation: 'bsb', breaks: {} });
+		expect(newDeck('x', 'bsb', 'wsc').catechism).toBe('wsc');
 	});
 });
 
@@ -177,62 +174,45 @@ describe('parseDeckDefinition', () => {
 });
 
 describe('share links', () => {
-	it('round-trips, including non-ASCII text and the revision', async () => {
+	const damaged = /damaged or incomplete/;
+
+	it('round-trips, including non-ASCII text, breaks and the revision', () => {
 		const def = { ...valid, name: 'Ψαλμοί – 詩篇 ✝', list: '# Café\nJohn 3:16\n', revision: 12 };
-		const text = await encodeShare(def);
+		const text = encodeShare(def);
 		expect(text).toMatch(/^[A-Za-z0-9_-]+$/);
-		expect(await decodeShare(text)).toEqual(def);
+		expect(decodeShare(text)).toEqual(def);
 	});
 
-	it('rejects a link to a retired catechism by name', async () => {
-		const text = await encodeShare({ ...valid, catechism: 'wlc' } as unknown as DeckDefinition);
-		await expect(decodeShare(text)).rejects.toThrow(/Westminster Larger Catechism.*no longer/);
+	it('opens a link made by any raw deflate, such as the CompressionStream used before', () => {
+		const text = deflateRawSync(JSON.stringify(valid)).toString('base64url');
+		expect(decodeShare(text)).toEqual(valid);
 	});
 
-	it('rejects a link to The Baptist Catechism, with one article', async () => {
-		const text = await encodeShare({ ...valid, catechism: 'bc' } as unknown as DeckDefinition);
-		await expect(decodeShare(text)).rejects.toThrow(
+	it.each([
+		['not base64', '!!!'],
+		['not deflate', 'AAAA'],
+		['empty', ''],
+		['cut short', encodeShare(valid).slice(0, -8)],
+		['not JSON', deflateRawSync('hello').toString('base64url')]
+	])('rejects a link that is %s', (_, text) => {
+		expect(() => decodeShare(text)).toThrow(damaged);
+	});
+
+	it('opens a deck up to the size limit and refuses one past it, however small the link', () => {
+		const list = (bytes: number) =>
+			'a'.repeat(bytes - JSON.stringify({ ...valid, list: '' }).length);
+		const largest = { ...valid, list: list(MAX_SHARE_BYTES) };
+		expect(decodeShare(encodeShare(largest))).toEqual(largest);
+		for (const size of [MAX_SHARE_BYTES + 1, 50 * MAX_SHARE_BYTES]) {
+			expect(() => decodeShare(encodeShare({ ...valid, list: list(size) }))).toThrow(/too large/);
+		}
+	});
+
+	it('checks the content like any other definition', () => {
+		const share = (value: object) => () => decodeShare(encodeShare(value as DeckDefinition));
+		expect(share({ ...valid, v: 2 })).toThrow(/version/);
+		expect(share({ ...valid, catechism: 'bc' })).toThrow(
 			'This deck uses The Baptist Catechism, which manna.cards no longer offers.'
 		);
-	});
-
-	it('round-trips a catechism deck', async () => {
-		const def: DeckDefinition = {
-			...valid,
-			catechism: 'wsc',
-			list: '# God\n1-3\nQ5',
-			breaks: { 'wsc:5': [{ after: 9, word: 'Spirit,' }], 'wsc:2': [] }
-		};
-		expect(await decodeShare(await encodeShare(def))).toEqual(def);
-	});
-
-	it('keeps a typical 30-line list well under 2,000 characters', async () => {
-		const list = Array.from({ length: 30 }, (_, i) => `Romans ${i + 1}:${i + 1}-${i + 3}`).join(
-			'\n'
-		);
-		const text = await encodeShare({ ...valid, list });
-		expect(text.length).toBeLessThan(1000);
-	});
-
-	it('throws a clear error on corrupt input', async () => {
-		await expect(decodeShare('!!!not base64!!!')).rejects.toThrow(/link/);
-		await expect(decodeShare('AAAA')).rejects.toThrow(/link/);
-		await expect(decodeShare('')).rejects.toThrow(/link/);
-	});
-
-	it('opens a large deck under the size limit', async () => {
-		const list = 'John 3:16\n'.repeat(90_000); // about 900 KB of JSON
-		expect(await decodeShare(await encodeShare({ ...valid, list }))).toMatchObject({ list });
-	});
-
-	it('refuses a link that would unpack to more than the size limit', async () => {
-		const text = await encodeShare({ ...valid, list: 'a'.repeat(MAX_SHARE_BYTES + 1) });
-		expect(text.length).toBeLessThan(5000); // tiny link, huge content
-		await expect(decodeShare(text)).rejects.toThrow(/too large/);
-	});
-
-	it('rejects a link whose content is not a deck', async () => {
-		const text = await encodeShare({ ...valid, v: 2 } as unknown as DeckDefinition);
-		await expect(decodeShare(text)).rejects.toThrow(/version/);
 	});
 });

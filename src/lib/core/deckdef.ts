@@ -5,6 +5,7 @@
  * every field. A share link is the definition as JSON, deflated, as unpadded base64url.
  */
 
+import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { isCatechismId, retiredCatechism, withArticle, type CatechismId } from './catechisms.ts';
 import type { Break, DeckDefinition, TranslationId } from './model.ts';
 import { TRANSLATIONS } from './translations.ts';
@@ -14,19 +15,15 @@ const DEFAULT_NAME = 'manna.cards';
 export const NEW_DECK_NAME = 'Memory verses';
 /** A share link never unpacks to more than this many bytes of JSON, however small the link. */
 export const MAX_SHARE_BYTES = 1_000_000;
-const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
 export function newDeck(
 	name: string,
 	translation: TranslationId,
 	catechism?: CatechismId
 ): DeckDefinition {
-	const bytes = globalThis.crypto.getRandomValues(new Uint8Array(8));
-	// 256 is not a multiple of 36, so the first letters are slightly likelier; ids need no more.
-	const id = Array.from(bytes, (b) => ID_ALPHABET[b % ID_ALPHABET.length]).join('');
 	return {
 		v: 1,
-		id,
+		id: crypto.randomUUID().slice(0, 8),
 		name,
 		translation,
 		...(catechism && { catechism }),
@@ -118,64 +115,27 @@ export function parseDeckDefinition(value: unknown): DeckDefinition {
 	};
 }
 
-export async function encodeShare(def: DeckDefinition): Promise<string> {
-	const packed = await pipe(
-		new TextEncoder().encode(JSON.stringify(def)),
-		new CompressionStream('deflate-raw')
-	);
-	let binary = '';
-	for (const byte of packed) binary += String.fromCharCode(byte);
-	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export function encodeShare(def: DeckDefinition): string {
+	const packed = deflateSync(strToU8(JSON.stringify(def)));
+	return btoa(strFromU8(packed, true)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function decodeShare(text: string): Promise<DeckDefinition> {
-	let bytes: Uint8Array | null;
+export function decodeShare(text: string): DeckDefinition {
+	let bytes: Uint8Array;
 	let json: unknown;
 	try {
-		const binary = atob(text.trim().replace(/-/g, '+').replace(/_/g, '/'));
-		const packed = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-		bytes = await inflateAtMost(packed, MAX_SHARE_BYTES);
-		if (bytes) json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+		const packed = strToU8(atob(text.trim().replace(/-/g, '+').replace(/_/g, '/')), true);
+		if (!packed.length) throw new Error('empty');
+		// fflate never grows a buffer it is given: it drops what does not fit, so a full one means too large.
+		bytes = inflateSync(packed, { out: new Uint8Array(MAX_SHARE_BYTES + 1) });
+		if (bytes.length <= MAX_SHARE_BYTES)
+			json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 	} catch {
 		throw new Error('This link is damaged or incomplete, so the deck could not be read');
 	}
-	if (!bytes) throw new Error('This link holds a deck that is too large to open');
+	if (bytes.length > MAX_SHARE_BYTES)
+		throw new Error('This link holds a deck that is too large to open');
 	return parseDeckDefinition(json);
-}
-
-/** Inflates chunk by chunk and stops as soon as the output passes `max` bytes (returns null). */
-async function inflateAtMost(packed: Uint8Array<ArrayBuffer>, max: number) {
-	const reader = new Blob([packed])
-		.stream()
-		.pipeThrough(new DecompressionStream('deflate-raw'))
-		.getReader();
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.length;
-		if (size > max) {
-			await reader.cancel();
-			return null;
-		}
-		chunks.push(value);
-	}
-	const out = new Uint8Array(size);
-	let at = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, at);
-		at += chunk.length;
-	}
-	return out;
-}
-
-async function pipe(
-	bytes: Uint8Array<ArrayBuffer>,
-	stream: CompressionStream | DecompressionStream
-) {
-	const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
-	return new Uint8Array(await out.arrayBuffer());
 }
 
 function asObject(value: unknown, what: string): Record<string, unknown> {
