@@ -39,7 +39,3 @@ The site is static files on Cloudflare Workers. Each command builds first:
 ## ESV
 
 The ESV feature is on the `esv` branch until Crossway gives permission. Crossway forbids AI systems from reading the ESV text: see [CLAUDE.md](../CLAUDE.md).
-
-## Other languages
-
-Not being worked on. [Bibles in other languages](other-languages.md) lists the translations and code changes already looked into.
