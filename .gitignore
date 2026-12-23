@@ -3,15 +3,12 @@ node_modules
 # Build output
 /build
 /.svelte-kit
-/.output
 
 # Env
 .env
 .env.*
 .dev.vars
 .dev.vars.*
-!.env.example
-!.env.test
 
 # Vite
 vite.config.ts.timestamp-*

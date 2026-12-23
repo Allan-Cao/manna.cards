@@ -9,12 +9,15 @@
  * ids [first, last] of that chapter (8-digit BBCCCVVV), and last % 1000 is the highest verse number.
  * The chapter list comes from KJV; the next_chapter of each book's last chapter confirms the count.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+import * as prettier from 'prettier';
 import { BOOKS } from '../src/lib/core/books.ts';
 
-/** Verse ids per request stay under the API's 500-verse cap. */
-export const BATCH_SIZE = 220;
+/** Under the API's cap of 500 verses per request. */
+const BATCH_SIZE = 220;
 
-export interface PassageMeta {
+interface PassageMeta {
 	chapter_start: [number, number];
 	next_chapter: [number, number] | null;
 }
@@ -39,7 +42,7 @@ export function chapterStartIds(chapterCounts: Record<string, number>): number[]
 	return ids;
 }
 
-export function batches<T>(items: T[], size = BATCH_SIZE): T[][] {
+function batches<T>(items: T[], size = BATCH_SIZE): T[][] {
 	const out: T[][] = [];
 	for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
 	return out;
@@ -77,8 +80,6 @@ export function versificationFromMeta(
 }
 
 async function main() {
-	const fs = await import('node:fs');
-	const path = await import('node:path');
 	const key = process.env.ESV;
 	if (!key) throw new Error('Set ESV to your ESV API key (npx tsx --env-file=.env ...)');
 	const root = path.resolve(import.meta.dirname, '..');
@@ -100,18 +101,12 @@ async function main() {
 		});
 		if (!res.ok) throw new Error(`ESV API ${res.status}: ${(await res.text()).slice(0, 200)}`);
 		const body = (await res.json()) as { passage_meta: PassageMeta[] };
-		metas.push(
-			...body.passage_meta.map(({ chapter_start, next_chapter }) => ({
-				chapter_start,
-				next_chapter
-			}))
-		);
+		metas.push(...body.passage_meta);
 		console.log(`batch of ${batch.length} ok`);
 	}
 
 	data.esv = versificationFromMeta(chapterCounts, metas);
-	const prettier = await import('prettier');
-	const options = (await prettier.resolveConfig(file)) ?? {};
+	const options = await prettier.resolveConfig(file);
 	fs.writeFileSync(
 		file,
 		await prettier.format(JSON.stringify(data), { ...options, filepath: file })
@@ -124,5 +119,4 @@ async function main() {
 	}
 }
 
-const entry = process.argv[1] && (await import('node:url')).pathToFileURL(process.argv[1]).href;
-if (import.meta.url === entry) await main();
+if (import.meta.main) await main();

@@ -16,7 +16,7 @@ export const MIN_PART_WORDS = 10;
 /**
  * A split whose parts all stay within this beats any that does not, even at weaker punctuation: a
  * 10 / 40 split at a period is worse to learn than 25 / 25 at a comma. 35 worked best on the whole
- * Bible text (scripts/split-report.ts).
+ * Bible text.
  */
 export const SOFT_MAX_PART_WORDS = 35;
 
