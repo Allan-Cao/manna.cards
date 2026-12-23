@@ -2,27 +2,34 @@
  * Strict parsing of one reference ("John 14:1-3, 6") into verse ranges plus a normalized label.
  *
  * Grammar, after the book name (spaces around `:` `-` `,` are optional, `.` may replace `:`):
- *   item  = C | C-C | C:V | C:V-V | C:V-C:V        (the first item)
- *   later = V | V-V | C:V | C:V-V | C:V-C:V         (after a comma; a bare number is a verse)
- * A bare number in the first item is a whole chapter, except in single-chapter books
- * (Jude 5 is verse 5; Jude 1 is the whole book).
+ *   item = N | N-N | C:V | C:V-V | C:V-C:V
+ * A bare N is a whole chapter in the first item and a verse after that, except in single-chapter
+ * books (Jude 5 is verse 5; Jude 1 is the whole book). After a whole chapter it could be either,
+ * so it is an error ("Psalm 23, 24").
  *
  * Label rules: full book name, `:` and `-`, items joined by ", ". A first item that covers whole
  * chapters is written as chapters ("Psalm 23", "Psalm 1-2"). Later items drop the chapter when it
  * equals the previous item's last chapter. Single-chapter books never show the chapter ("Jude 5"),
  * except a lone verse 1, which is "Jude 1:1" because "Jude 1" means the whole book.
- * Items keep the order they were typed in.
+ * Items keep the order they were typed in; one that starts right after the previous item joins it.
  */
 
-import { BOOKS, findBook, isSingleChapter } from './books.ts';
+import { BOOKS, findBook, isSingleChapter, type Book } from './books.ts';
 import type { BookId, RefRange, Reference, VerseRef, Versification } from './model.ts';
 
-/** C or V, then optionally -C or -V, with an optional :V after either number. */
-const ITEM = /^(\d+)(?::(\d+))?(?:-(\d+)(?::(\d+))?)?$/;
+/** Hyphens, dashes and the minus sign, all read as "-". */
+export const DASHES = /[\u2010-\u2015\u2212]/g;
+
+/** [C:]N or [C:]N-[C:]N, but not C-C:V. */
+const ITEM = /^(?!\d+-\d+:)(?:(\d+):)?(\d+)(?:-(?:(\d+):)?(\d+))?$/;
 
 export function parseReference(input: string, versification: Versification): Reference {
-	const text = input.trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ');
+	const text = input.trim().replace(DASHES, '-').replace(/\s+/g, ' ');
 	if (!text) throw new Error('Empty reference');
+	// "1. John 3:16" could be John in a numbered list or 1 John.
+	if (/^\d+ ?\.(?!\d)/.test(text)) {
+		throw new Error('Write "1 John", or remove the list number');
+	}
 
 	// Book name: an optional leading digit, then everything up to the first other digit.
 	const split = /^((?:\d\s*)?[^\d]+?)\s*(\d.*)?$/.exec(text);
@@ -36,76 +43,65 @@ export function parseReference(input: string, versification: Versification): Ref
 	const spec = split[2].replace(/(\d)\s*\.\s*(\d)/g, '$1:$2').replace(/\s*([:,-])\s*/g, '$1');
 
 	const ranges: RefRange[] = [];
-	let chapter = 0; // the chapter a bare verse number refers to
+	// The chapter a bare number is a verse of. While null, a bare number is a whole chapter.
+	let chapter = book.singleChapter && !/^0*1(,|$)/.test(spec) ? 1 : null;
 	for (const item of spec.split(',')) {
-		const range = parseItem(item, book.id, book.name, counts, ranges.length === 0, chapter);
-		ranges.push(range);
-		chapter = range.end.chapter;
+		const m = ITEM.exec(item);
+		if (!m) {
+			throw new Error(`Cannot read "${text}". Write it like "John 3:16-18" or "John 14:1-3, 6"`);
+		}
+		const wholeChapters = m[1] === undefined && chapter === null;
+		if (wholeChapters && ranges.length) {
+			throw new Error(
+				`Is "${item}" a chapter or a verse? Put each chapter on its own line, or write verses like 3:16`
+			);
+		}
+		const range = toRange(m, book, counts, chapter);
+		if (!wholeChapters) chapter = range.end.chapter;
+
+		const [start, end] = [ordinal(range.start, counts), ordinal(range.end, counts)];
+		const clash = ranges.find(
+			(r) => ordinal(r.start, counts) <= end && start <= ordinal(r.end, counts)
+		);
+		if (clash) {
+			const [a, b] = [clash, range].map((r) => `${book.name} ${itemLabel(r, counts)}`);
+			throw new Error(`${a} and ${b} overlap; write them as one range`);
+		}
+		const previous = ranges.at(-1);
+		if (previous && start === ordinal(previous.end, counts) + 1) previous.end = range.end;
+		else ranges.push(range);
 	}
 
-	rejectOverlaps(ranges, counts, book.name);
-
-	let current: number | null = null;
-	const items = ranges.map((range, i) => {
-		const label = itemLabel(range, counts, i === 0, current);
-		current = range.end.chapter;
-		return label;
-	});
+	const items = ranges.map((range, i) => itemLabel(range, counts, ranges[i - 1]?.end.chapter));
 	return { label: `${book.name} ${items.join(', ')}`, ranges };
 }
 
-function parseItem(
-	item: string,
-	book: string,
-	name: string,
+/** The verses of one ITEM match; its bare numbers are verses of `chapter`, or chapters if null. */
+function toRange(
+	[item, c1, n1, c2, n2 = n1]: RegExpExecArray,
+	book: Book,
 	counts: number[],
-	first: boolean,
-	chapter: number
+	chapter: number | null
 ): RefRange {
-	const m = ITEM.exec(item);
-	if (!m || (m[2] === undefined && m[4] !== undefined)) {
-		throw new Error(`Unexpected text in "${item}"`);
-	}
-	const [a, b, c, d] = m.slice(1).map((s) => (s === undefined ? undefined : Number(s)));
-
-	let sc: number, sv: number, ec: number, ev: number;
-	if (b !== undefined) {
-		// C:V, C:V-V or C:V-C:V
-		[sc, sv] = [a!, b];
-		[ec, ev] = d !== undefined ? [c!, d] : [sc, c ?? b];
-	} else if (first && !isSingleChapter(book)) {
-		// Whole chapters: C or C-C
-		[sc, ec] = [a!, c ?? a!];
-		checkChapter(sc, name, counts);
-		checkChapter(ec, name, counts);
-		[sv, ev] = [1, counts[ec - 1]];
-	} else if (first && a === 1 && c === undefined) {
-		// "Jude 1" is the whole single-chapter book
-		[sc, sv, ec, ev] = [1, 1, 1, counts[0]];
-	} else {
-		// Bare verses: V or V-V, in the single chapter or the current chapter
-		[sc, sv, ec, ev] = [first ? 1 : chapter, a!, first ? 1 : chapter, c ?? a!];
-	}
-
-	checkChapter(sc, name, counts);
-	checkChapter(ec, name, counts);
-	checkVerse(sc, sv, name, counts);
-	checkVerse(ec, ev, name, counts);
-	if (sc > ec || (sc === ec && sv > ev)) {
+	const whole = c1 === undefined && chapter === null;
+	const from = Number(c1 ?? chapter ?? n1);
+	const to = Number(c2 ?? (whole ? n2 : from));
+	const start = { book: book.id, chapter: from, verse: whole ? 1 : Number(n1) };
+	const end = { book: book.id, chapter: to, verse: whole ? counts[to - 1] : Number(n2) };
+	checkVerse(start, book, counts);
+	checkVerse(end, book, counts);
+	if (ordinal(start, counts) > ordinal(end, counts)) {
 		throw new Error(`"${item}" is a reversed range: the start must come before the end`);
 	}
-	return { start: { book, chapter: sc, verse: sv }, end: { book, chapter: ec, verse: ev } };
+	return { start, end };
 }
 
-function checkChapter(chapter: number, name: string, counts: number[]): void {
+function checkVerse({ chapter, verse }: VerseRef, { name }: Book, counts: number[]): void {
 	if (chapter === 0) throw new Error('Chapter 0 does not exist; chapters start at 1');
 	if (chapter > counts.length) {
 		const has = counts.length === 1 ? '1 chapter' : `${counts.length} chapters`;
 		throw new Error(`${name} has ${has}, so chapter ${chapter} does not exist`);
 	}
-}
-
-function checkVerse(chapter: number, verse: number, name: string, counts: number[]): void {
 	if (verse === 0) throw new Error('Verse 0 does not exist; verses start at 1');
 	const last = counts[chapter - 1];
 	if (verse > last) {
@@ -115,50 +111,26 @@ function checkVerse(chapter: number, verse: number, name: string, counts: number
 }
 
 /** Position of a verse counted from the start of the book, so adjacent chapters compare correctly. */
-function ordinal(v: VerseRef, counts: number[]): number {
-	let n = v.verse;
-	for (let i = 0; i < v.chapter - 1; i++) n += counts[i];
-	return n;
+function ordinal({ chapter, verse }: VerseRef, counts: number[]): number {
+	return counts.slice(0, chapter - 1).reduce((n, count) => n + count, verse);
 }
 
-function rejectOverlaps(ranges: RefRange[], counts: number[], name: string): void {
-	for (let i = 0; i < ranges.length; i++) {
-		for (let j = i + 1; j < ranges.length; j++) {
-			const [a, b] = [ranges[i], ranges[j]];
-			if (
-				ordinal(a.start, counts) <= ordinal(b.end, counts) + 1 &&
-				ordinal(b.start, counts) <= ordinal(a.end, counts) + 1
-			) {
-				const text = (r: RefRange) => `${name} ${itemLabel(r, counts, false, null)}`;
-				throw new Error(`${text(a)} and ${text(b)} overlap or touch; write them as one range`);
-			}
-		}
-	}
-}
-
-/** One comma-separated piece of the label. `current` is the previous item's last chapter, or null. */
-function itemLabel(
-	range: RefRange,
-	counts: number[],
-	first: boolean,
-	current: number | null
-): string {
-	const { start, end } = range;
-	if (first && start.verse === 1 && end.verse === counts[end.chapter - 1]) {
+/** One comma-separated piece of the label. `current` is the previous item's last chapter, if any. */
+function itemLabel({ start, end }: RefRange, counts: number[], current?: number): string {
+	if (current === undefined && start.verse === 1 && end.verse === counts[end.chapter - 1]) {
 		return start.chapter === end.chapter ? `${start.chapter}` : `${start.chapter}-${end.chapter}`;
 	}
 	if (start.chapter !== end.chapter) {
 		return `${start.chapter}:${start.verse}-${end.chapter}:${end.verse}`;
 	}
 	const verses = start.verse === end.verse ? `${start.verse}` : `${start.verse}-${end.verse}`;
-	const loneFirstVerse = start.verse === 1 && end.verse === 1;
-	const bare = start.chapter === current || hidesChapter(start.book, first && loneFirstVerse);
+	const bare = start.chapter === current || hidesChapter(start.book, end.verse === 1);
 	return bare ? verses : `${start.chapter}:${verses}`;
 }
 
 /**
  * The single-chapter label rule, for item and verse labels alike: no chapter ("Jude 5"), except
- * for a lone verse 1 where a chapter would otherwise be written, because "Jude 1" is the whole book.
+ * for a lone verse 1, because "Jude 1" is the whole book.
  */
 function hidesChapter(book: BookId, loneFirstVerse: boolean): boolean {
 	return isSingleChapter(book) && !loneFirstVerse;

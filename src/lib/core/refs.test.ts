@@ -32,8 +32,11 @@ describe('parseReference: accepted input', () => {
 		['John 3:16', 'John 3:16', [[3, 16, 3, 16]]],
 		['John 3:16-18', 'John 3:16-18', [[3, 16, 3, 18]]],
 		['John 3 : 16 - 18', 'John 3:16-18', [[3, 16, 3, 18]]],
-		['John 3:16–18', 'John 3:16-18', [[3, 16, 3, 18]]],
-		['John 3:16—18', 'John 3:16-18', [[3, 16, 3, 18]]],
+		...[...'‐‑‒–—―−'].map((dash): [string, string, number[][]] => [
+			`John 3:16${dash}18`,
+			'John 3:16-18',
+			[[3, 16, 3, 18]]
+		]),
 		['John 3.16', 'John 3:16', [[3, 16, 3, 16]]],
 		['jn 3.16-18', 'John 3:16-18', [[3, 16, 3, 18]]],
 		['John 3:16-16', 'John 3:16', [[3, 16, 3, 16]]],
@@ -100,7 +103,30 @@ describe('parseReference: accepted input', () => {
 				[4, 1, 4, 54]
 			]
 		],
+		['John 3:16, 17', 'John 3:16-17', [[3, 16, 3, 17]]],
+		['John 3:36, 4:1', 'John 3:36-4:1', [[3, 36, 4, 1]]],
+		['John 3:1-35, 36', 'John 3', [[3, 1, 3, 36]]],
+		['Psalm 1, 2:1-12', 'Psalm 1-2', [[1, 1, 2, 12]]],
+		[
+			'John 3:16, 17, 18-19, 21',
+			'John 3:16-19, 21',
+			[
+				[3, 16, 3, 19],
+				[3, 21, 3, 21]
+			]
+		],
+		[
+			'John 3:17, 16',
+			'John 3:17, 16',
+			[
+				[3, 17, 3, 17],
+				[3, 16, 3, 16]
+			]
+		],
 		['1 John 1:9', '1 John 1:9', [[1, 9, 1, 9]]],
+		['1John 1:9', '1 John 1:9', [[1, 9, 1, 9]]],
+		['1 Jn. 1:9', '1 John 1:9', [[1, 9, 1, 9]]],
+		['1st John 1:9', '1 John 1:9', [[1, 9, 1, 9]]],
 		['1jn 1.9', '1 John 1:9', [[1, 9, 1, 9]]],
 		['First John 5', '1 John 5', [[5, 1, 5, 21]]]
 	])('%j -> %s', (input, label, expected) => {
@@ -135,6 +161,7 @@ describe('parseReference: single-chapter books', () => {
 				[1, 5, 1, 7]
 			]
 		],
+		['Jude 1:1, 2', 'Jude 1-2', [[1, 1, 1, 2]]],
 		['Obadiah 15', 'Obadiah 15', [[1, 15, 1, 15]]]
 	])('%j -> %s', (input, label, expected) => {
 		expect(parseReference(input, vers).label).toBe(label);
@@ -142,7 +169,7 @@ describe('parseReference: single-chapter books', () => {
 	});
 
 	it('produces labels that parse back to the same reference', () => {
-		for (const input of ['Jude 1', 'Jude 1:1', 'Jude 3, 5-7', 'Jude 5']) {
+		for (const input of ['Jude 1', 'Jude 1:1', 'Jude 3, 5-7', 'Jude 5', 'Jude 2, 1:1']) {
 			const ref = parseReference(input, vers);
 			expect(parseReference(ref.label, vers)).toEqual(ref);
 		}
@@ -171,26 +198,39 @@ describe('parseReference: rejected input', () => {
 		['John 4:1-3:16', 'reversed'],
 		['Psalm 2-1', 'reversed'],
 		['Jude 7-5', 'reversed'],
-		['John 3:16a', 'Unexpected'],
-		['John 3:16 and 17', 'Unexpected'],
-		['John 3 16', 'Unexpected'],
-		['John 3:16-', 'Unexpected'],
-		['John 3:16,', 'Unexpected'],
-		['John 3:16,,18', 'Unexpected'],
+		['1. John 3:16', 'Write "1 John", or remove the list number'],
+		['1.John 3:16', 'list number'],
+		['3. Romans 8:1', 'list number'],
+		['12. John 3:16', 'list number'],
+		['2. 1 John 1:9', 'list number'],
+		['John 3:16a', 'Cannot read "John 3:16a". Write it like "John 3:16-18" or "John 14:1-3, 6"'],
+		['John 3:16 and 17', 'Cannot read'],
+		['John 3 16', 'Cannot read'],
+		['John 3:16-', 'Cannot read'],
+		['John 3:16,', 'Cannot read "John 3:16,"'],
+		['John 3:16,,18', 'Cannot read'],
 		['John 3:16-4', 'reversed'],
-		['John 3-4:2', 'Unexpected'],
-		['John 3:16-4:2-5', 'Unexpected'],
-		['John 3:16-1 John 1:2', 'Unexpected'],
-		['John 3:16; Romans 1:1', 'Unexpected'],
-		['John 3:16, Romans 1:1', 'Unexpected'],
-		['John 3:16, 16-17', 'overlap'],
+		['John 3-4:2', 'Cannot read'],
+		['John 3:16-4:2-5', 'Cannot read'],
+		['John 3:16-1 John 1:2', 'Cannot read'],
+		['John 3:16; 4:1', 'Cannot read'],
+		['John 3:16; Romans 1:1', 'Cannot read'],
+		['John 3:16, Romans 1:1', 'Cannot read'],
+		['John 3:16, 16-17', 'John 3:16 and John 3:16-17 overlap; write them as one range'],
 		['John 3:16, 16', 'overlap'],
 		['John 3:16-18, 17', 'overlap'],
-		['John 3:16, 17', 'overlap'],
-		['John 3:36, 4:1', 'overlap'],
+		['John 3:16, 17, 16', 'overlap'],
 		['John 3:1-3, 2:5, 3:2', 'overlap'],
-		['Psalm 23, 3', 'overlap'],
-		['Psalm 23, 7', 'Psalm 23 has 6 verses']
+		['Psalm 23, 23:3', 'overlap'],
+		[
+			'Psalm 23, 24',
+			'Is "24" a chapter or a verse? Put each chapter on its own line, or write verses like 3:16'
+		],
+		['Psalm 23, 3', 'chapter or a verse'],
+		['John 3,16', 'chapter or a verse'],
+		['John 3-4, 5', 'chapter or a verse'],
+		['Jude 1, 5', 'chapter or a verse'],
+		['John 3:1-36, 37', 'John 3 has 36 verses']
 	])('%j fails with a message containing %j', (input, fragment) => {
 		expect(() => parseReference(input, vers)).toThrow(fragment);
 	});
