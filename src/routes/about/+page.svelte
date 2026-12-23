@@ -2,7 +2,6 @@
 	import Meta from '#lib/ui/Meta.svelte';
 	import { Accordion } from 'bits-ui';
 	import { CATECHISMS } from '#lib/core/catechisms.ts';
-	import { ESV_COPYRIGHT_PAGE } from '#lib/core/translations.ts';
 	import { focus, link, muted } from '#lib/ui/styles.ts';
 
 	const questions: { q: string; a: string }[] = [
@@ -90,13 +89,7 @@
 		<section>
 			<h3 class="font-semibold">Bible translations</h3>
 			<p class="mt-3 {muted}">
-				{#if __ESV_ENABLED__}
-					The BSB, WEB, KJV and LSV come from <a class={link} href="https://ebible.org/"
-						>eBible.org</a
-					>; the ESV is fetched from Crossway's ESV API as you build a deck, and is not stored.
-				{:else}
-					From <a class={link} href="https://ebible.org/">eBible.org</a>.
-				{/if}
+				From <a class={link} href="https://ebible.org/">eBible.org</a>.
 			</p>
 			<dl class="mt-3 space-y-3">
 				<div>
@@ -122,15 +115,6 @@
 						<a class={link} href="https://lsvbible.com">lsvbible.com</a>
 					</dd>
 				</div>
-				{#if __ESV_ENABLED__}
-					<div>
-						<dt class="font-medium">English Standard Version (ESV)</dt>
-						<dd class={muted}>
-							{ESV_COPYRIGHT_PAGE}
-							<a class={link} href="https://www.esv.org">www.esv.org</a>
-						</dd>
-					</div>
-				{/if}
 			</dl>
 		</section>
 

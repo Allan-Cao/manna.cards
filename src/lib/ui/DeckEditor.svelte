@@ -78,13 +78,11 @@
 		})
 	);
 
-	// The list is rebuilt a moment after typing stops; breaks and translation apply at once. A
-	// remote translation (the ESV) waits longer, since each new passage is a request.
+	// The list is rebuilt a moment after typing stops; breaks and translation apply at once.
 	let list = $state(def.list);
 	$effect(() => {
 		const text = def.list;
-		const wait = TRANSLATIONS[def.translation].remote ? 800 : 300;
-		const timer = setTimeout(() => (list = text), wait);
+		const timer = setTimeout(() => (list = text), 300);
 		return () => clearTimeout(timer);
 	});
 
@@ -96,11 +94,7 @@
 		const breaks = $state.snapshot(def.breaks);
 		const d = { ...untouched, translation: def.translation, list, breaks };
 		let current = true;
-		buildDeck(
-			d,
-			loaders(() => current),
-			0
-		).then(
+		buildDeck(d, loaders, 0).then(
 			(result) => {
 				if (!current) return;
 				const next = result.groups.flatMap((g) => g.items).map((section) => section.label);
@@ -129,20 +123,14 @@
 	]);
 	const stale = $derived(items.filter((item) => item.stale).map((item) => item.label));
 	const translation = $derived(TRANSLATIONS[def.translation]);
-	/** A stored deck in a translation this site does not offer (the ESV off the preview site). */
-	const unavailable = $derived(!catechism && !!translation.remote && !__ESV_ENABLED__);
 	const blocked = $derived(
-		unavailable
-			? `The ${translation.short} is not available on this site.`
-			: !built
-				? 'Making cards…'
-				: built.errors.length
-					? 'Fix the marked lines to export.'
-					: built.limitErrors.length
-						? 'Shorten the list to export.'
-						: built.build.notes.length === 0
-							? `Add a ${catechism ? 'question' : 'passage'} to export.`
-							: ''
+		!built
+			? 'Making cards…'
+			: built.errors.length
+				? 'Fix the marked lines to export.'
+				: built.build.notes.length === 0
+					? `Add a ${catechism ? 'question' : 'passage'} to export.`
+					: ''
 	);
 	const renamed = $derived(exported && cleanDeckName(def.name) !== exported.name);
 
@@ -281,19 +269,10 @@
 				<p class="text-sm {muted}" aria-live="polite">{summary.join(' · ')}</p>
 			{/if}
 		</div>
-		{#if unavailable}
-			<p role="alert" class="{notice} mt-3">Choose another translation to see this deck's cards.</p>
-		{:else if buildError}
+		{#if buildError}
 			<p role="alert" class="mt-3 text-red-700 dark:text-red-400">{buildError}</p>
 		{/if}
-		{#if built?.limitErrors.length}
-			<ul role="alert" class="mt-3 space-y-1 text-red-700 dark:text-red-400">
-				{#each built.limitErrors as error (error)}
-					<li>{error}</li>
-				{/each}
-			</ul>
-		{/if}
-		{#if !catechism && !unavailable && translation.copyright}
+		{#if !catechism && translation.copyright}
 			{@const site = translation.link?.replace('https://', '')}
 			<p class="mt-3 text-sm {muted}">
 				{translation.copyright}

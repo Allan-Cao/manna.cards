@@ -8,7 +8,7 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { isCatechismId, retiredCatechism, withArticle, type CatechismId } from './catechisms.ts';
 import type { Break, DeckDefinition, TranslationId } from './model.ts';
-import { TRANSLATIONS } from './translations.ts';
+import { isTranslationId } from './translations.ts';
 
 const DEFAULT_NAME = 'manna.cards';
 /** What a deck from "New deck" is called, with a number if that is taken. */
@@ -76,7 +76,7 @@ export function parseDeckDefinition(value: unknown): DeckDefinition {
 	if (typeof o.id !== 'string' || !/^[a-z0-9]{4,32}$/.test(o.id)) {
 		throw new Error('Invalid deck id: expected 4 to 32 lower-case letters or digits');
 	}
-	if (typeof o.translation !== 'string' || !Object.hasOwn(TRANSLATIONS, o.translation)) {
+	if (!isTranslationId(o.translation)) {
 		throw new Error(`Unknown translation: ${JSON.stringify(o.translation)}`);
 	}
 	const retired = retiredCatechism(o.catechism);
@@ -107,7 +107,7 @@ export function parseDeckDefinition(value: unknown): DeckDefinition {
 		v: 1,
 		id: o.id,
 		name: cleanDeckName(o.name),
-		translation: o.translation as TranslationId,
+		translation: o.translation,
 		...(o.catechism !== undefined && { catechism: o.catechism as CatechismId }),
 		list: o.list,
 		breaks,

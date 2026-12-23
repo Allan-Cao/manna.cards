@@ -8,7 +8,6 @@ import { cleanDeckName } from '#lib/core/deckdef.ts';
 import { cleanupSearch, diffExport } from '#lib/core/diff.ts';
 import type { BookText, DeckDefinition } from '#lib/core/model.ts';
 import type { SqlJsStatic } from 'sql.js';
-import { loadEsv } from './esv.ts';
 import { loadExport, saveExport } from './storage.ts';
 
 const files = new Map<string, Promise<unknown>>();
@@ -27,21 +26,13 @@ function loadJson<T>(path: string, what: string): Promise<T> {
 	return file;
 }
 
-/** `wanted` says whether the build is still needed, so that a replaced one fetches no ESV text. */
-export function loaders(wanted: () => boolean = () => true): Loaders {
-	return {
-		async books(translation, ids, refs) {
-			if (translation === 'esv') {
-				if (!__ESV_ENABLED__) throw new Error('The ESV is not available here.');
-				return loadEsv(refs, wanted);
-			}
-			const load = (id: string) =>
-				loadJson<BookText>(`text/${translation}/${id}.json`, 'Bible text');
-			return Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await load(id)])));
-		},
-		catechism: (id) => loadJson<CatechismText>(`catechisms/${id}.json`, 'catechism')
-	};
-}
+export const loaders: Loaders = {
+	async books(translation, ids) {
+		const load = (id: string) => loadJson<BookText>(`text/${translation}/${id}.json`, 'Bible text');
+		return Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await load(id)])));
+	},
+	catechism: (id) => loadJson<CatechismText>(`catechisms/${id}.json`, 'catechism')
+};
 
 let sql: Promise<SqlJsStatic> | undefined;
 
@@ -84,10 +75,9 @@ export interface ExportReport {
 /** Builds and downloads the package for `def` (revision already bumped) and records the export. */
 export async function exportDeck(def: DeckDefinition): Promise<ExportReport> {
 	const exportedAt = Math.floor(Date.now() / 1000);
-	const [result, SQL] = await Promise.all([buildDeck(def, loaders(), exportedAt), loadSql()]);
+	const [result, SQL] = await Promise.all([buildDeck(def, loaders, exportedAt), loadSql()]);
 	if (result.errors.length)
 		throw new Error('Some lines of the list have mistakes. Fix them first.');
-	if (result.limitErrors.length) throw new Error(result.limitErrors.join(' '));
 	if (result.build.notes.length === 0) {
 		throw new Error(`The list has no ${def.catechism ? 'questions' : 'passages'} yet.`);
 	}

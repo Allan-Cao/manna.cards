@@ -81,6 +81,10 @@ test('a new deck starts in the last translation chosen on a deck page', async ({
 	await newDeck(page);
 	await expect(translation).toHaveText(/Berean Standard Bible/);
 
+	// The LSV's license asks for its credit wherever the text is shown.
+	await chooseTranslation(page, 'Literal Standard Version (LSV)');
+	await expect(page.getByText(/copyright © 2020 Covenant Press/)).toBeVisible();
+
 	// The choice alone saves the deck.
 	await chooseTranslation(page, 'King James Version (KJV)');
 	await expect(page).toHaveURL(SAVED_DECK);

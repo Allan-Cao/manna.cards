@@ -16,8 +16,7 @@ export default defineConfig({
 	webServer: process.env.BASE_URL
 		? undefined
 		: {
-				// ESV on, for tests/e2e/esv.spec.ts (which mocks the API).
-				command: 'MANNA_ESV=1 npm run build && npm run preview -- --port 4173 --strictPort',
+				command: 'npm run build && npm run preview -- --port 4173 --strictPort',
 				url: local,
 				reuseExistingServer: !process.env.CI,
 				timeout: 120_000

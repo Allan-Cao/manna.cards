@@ -105,7 +105,7 @@ export function planPassages(
 		items: ranges.flatMap((range) => {
 			let previous: Card | undefined; // leads in within one range, and not across an omitted verse
 			return versesIn(range, versification).map((ref): Item => {
-				const verse = books[ref.book]?.chapters[ref.chapter - 1]?.find((v) => v.v === ref.verse);
+				const verse = books[ref.book].chapters[ref.chapter - 1].find((v) => v.v === ref.verse);
 				const key = verseKey(ref);
 				const item = planItem(
 					{

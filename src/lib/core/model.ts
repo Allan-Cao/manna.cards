@@ -7,7 +7,7 @@
 import type { FIELD_NAMES } from './anki/notetype.ts';
 import type { CatechismId } from './catechisms.ts';
 
-export type TranslationId = 'bsb' | 'web' | 'kjv' | 'lsv' | 'esv';
+export type TranslationId = 'bsb' | 'web' | 'kjv' | 'lsv';
 
 /** USFM book code, e.g. 'GEN', 'PSA', 'JHN', '1JN'. */
 export type BookId = string;

@@ -15,21 +15,14 @@ import type {
 	DeckDefinition,
 	Group,
 	ListError,
-	Reference,
 	TranslationId
 } from './model.ts';
 import { escapeHtml } from './render.ts';
-import { checkEsvLimits, esvVersesNeeded } from './sources/esv.ts';
 import { TRANSLATIONS } from './translations.ts';
 import { versificationFor } from './versification.ts';
 
 export interface Loaders {
-	/** Bundled text is loaded by whole book; the ESV by verse, so it may hold only those of `refs`. */
-	books: (
-		translation: TranslationId,
-		bookIds: BookId[],
-		refs: Reference[]
-	) => Promise<Record<BookId, BookText>>;
+	books: (translation: TranslationId, bookIds: BookId[]) => Promise<Record<BookId, BookText>>;
 	catechism: (id: CatechismId) => Promise<CatechismText>;
 }
 
@@ -39,8 +32,6 @@ export interface BuildResult {
 	groups: Group<Section>[];
 	/** Invalid list lines. The valid lines are still built. */
 	errors: ListError[];
-	/** Crossway's ESV limits, when the deck passes them. Then no text is loaded and nothing is built. */
-	limitErrors: string[];
 }
 
 export async function buildDeck(
@@ -50,7 +41,6 @@ export async function buildDeck(
 ): Promise<BuildResult> {
 	let groups: Group<Section>[] = [];
 	let errors: ListError[];
-	let limitErrors: string[] = [];
 	let description: string | undefined;
 
 	if (def.catechism) {
@@ -68,14 +58,9 @@ export async function buildDeck(
 		errors = list.errors;
 		description = copyright && `${copyright}<br><a href="${link}">${link}</a>`;
 		const refs = list.groups.flatMap((g) => g.items);
-		if (def.translation === 'esv') {
-			limitErrors = checkEsvLimits(esvVersesNeeded(refs, versification), versification);
-		}
-		if (!limitErrors.length) {
-			const bookIds = [...new Set(refs.map((ref) => ref.ranges[0].start.book))];
-			const books = await load.books(def.translation, bookIds, refs);
-			groups = planPassages(def, list.groups, books, versification);
-		}
+		const bookIds = [...new Set(refs.map((ref) => ref.ranges[0].start.book))];
+		const books = await load.books(def.translation, bookIds);
+		groups = planPassages(def, list.groups, books, versification);
 	}
 	const build: DeckBuild = {
 		deckName: cleanDeckName(def.name),
@@ -84,5 +69,5 @@ export async function buildDeck(
 		exportedAt,
 		description
 	};
-	return { build, groups, errors, limitErrors };
+	return { build, groups, errors };
 }

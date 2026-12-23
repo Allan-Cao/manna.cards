@@ -1,4 +1,4 @@
-# Production (manna.cards), deployed by `npm run deploy`: static files only, no Worker script, no ESV.
+# Production (manna.cards), deployed by `npm run deploy`: static files only.
 
 name = "manna-cards"
 compatibility_date = "2026-11-01"

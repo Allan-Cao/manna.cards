@@ -12,7 +12,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# No secrets here: CI never uses the ESV API key, and the ESV tests mock the API.
 jobs:
   ci:
     runs-on: ubuntu-latest
@@ -31,9 +30,6 @@ jobs:
       - run: npm test
       # Imports our packages with Anki's real backend, pinned in package.json.
       - run: npm run test:anki
-
-      # The e2e tests build with ESV on, so this is the only check of the build that ships.
-      - run: MANNA_ESV=0 npm run build
 
       - run: npx playwright install --with-deps chromium firefox
       - run: npm run test:e2e

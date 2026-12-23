@@ -115,6 +115,7 @@ describe('parseDeckDefinition', () => {
 		['upper-case id', { ...valid, id: 'ABCDEFGH' }, /id/],
 		['long id', { ...valid, id: 'a'.repeat(33) }, /id/],
 		['unknown translation', { ...valid, translation: 'niv' }, /translation/],
+		['inherited translation name', { ...valid, translation: 'toString' }, /translation/],
 		['non-string name', { ...valid, name: 5 }, /name/],
 		['non-string list', { ...valid, list: ['John 3:16'] }, /list/],
 		['breaks not an object', { ...valid, breaks: [] }, /breaks/],

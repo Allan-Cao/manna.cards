@@ -6,10 +6,6 @@
 import type { TranslationId, Versification } from './model.ts';
 import data from './versification.json';
 
-const all: Partial<Record<TranslationId, Versification>> = data;
-
 export function versificationFor(translation: TranslationId): Versification {
-	const v = all[translation];
-	if (!v) throw new Error(`No versification for ${translation}`);
-	return v;
+	return data[translation];
 }

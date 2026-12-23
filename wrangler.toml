@@ -1,21 +1,11 @@
-# The beta and ESV preview Worker. Production is wrangler.production.toml.
-#
-#   npm run deploy:beta  ->  bible-memorization.allancao.workers.dev (open beta, no ESV)
-#   npm run deploy:esv   ->  esv-bible-memorization.allancao.workers.dev (behind Cloudflare Access;
-#                            uploads a version without deploying it)
-#
-# Every version shares the ESV_API_KEY secret, so worker/index.ts answers /api/esv only on
-# preview hosts. Set it with `npm run esv:secret`: `versions secret put` never deploys, while
-# plain `secret put` would deploy the latest version, possibly the ESV build, to the beta.
+# The open beta (bible-memorization.allancao.workers.dev), deployed by `npm run deploy:beta`: static
+# files only. Production is wrangler.production.toml.
 
 name = "bible-memorization"
-main = "worker/index.ts"
 compatibility_date = "2026-11-01"
 workers_dev = true
-preview_urls = true
+preview_urls = false
 
 [assets]
 directory = "./build"
-binding = "ASSETS"
-run_worker_first = ["/api/*"]
 not_found_handling = "404-page"

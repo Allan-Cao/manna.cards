@@ -1,7 +1,7 @@
 # Development
 
 ```bash
-npm run dev               # dev server; MANNA_ESV=0 hides the ESV
+npm run dev               # dev server
 npm test                  # unit tests
 npm run test:e2e          # browser tests (once: npx playwright install chromium firefox)
 npm run test:anki         # imports real packages into Anki's own importer (needs uv)
@@ -18,7 +18,6 @@ npm run build:catechisms  # rebuild static/catechisms/
 - `src/lib/ui/`, `src/routes/`: Svelte components and pages.
 - `static/text/`, `static/catechisms/`: the texts, as committed JSON.
 - `presets/`: the ready-made lists on the home page.
-- `worker/`: the ESV proxy, for the preview site only.
 - `tests/golden/`: sample cards, written out to be read by a person. Update them with `npx vitest run -u`.
 
 ## Do not break existing Anki decks
@@ -32,19 +31,14 @@ npm run build:catechisms  # rebuild static/catechisms/
 
 The site is static files on Cloudflare Workers. Each command builds first:
 
-| Command               | Goes to                                                               | ESV |
-| --------------------- | --------------------------------------------------------------------- | --- |
-| `npm run deploy`      | manna.cards                                                           | no  |
-| `npm run deploy:beta` | bible-memorization.allancao.workers.dev                               | no  |
-| `npm run deploy:esv`  | esv-bible-memorization.allancao.workers.dev, behind Cloudflare Access | yes |
+| Command               | Goes to                                 |
+| --------------------- | --------------------------------------- |
+| `npm run deploy`      | manna.cards                             |
+| `npm run deploy:beta` | bible-memorization.allancao.workers.dev |
 
 ## ESV
 
-The ESV is on the preview site only, until Crossway gives permission.
-
-- The API key is never published. `worker/` calls api.esv.org with it, stores nothing, and answers only on preview hosts.
-- For local use, put `ESV=<key>` in `.env`. `npm run esv:secret` uploads it for the preview site without deploying anything. Do not use `wrangler secret put`: it deploys the latest version, which may be the ESV one, to the beta.
-- Crossway forbids AI systems from reading the ESV text. See [CLAUDE.md](../CLAUDE.md).
+The ESV feature is on the `esv` branch until Crossway gives permission. Crossway forbids AI systems from reading the ESV text: see [CLAUDE.md](../CLAUDE.md).
 
 ## Other languages
 

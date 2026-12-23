@@ -4,7 +4,7 @@
  */
 import { parseDeckDefinition, RetiredCatechismError } from '#lib/core/deckdef.ts';
 import type { DeckDefinition, TranslationId } from '#lib/core/model.ts';
-import { offeredTranslation } from '#lib/core/translations.ts';
+import { isTranslationId } from '#lib/core/translations.ts';
 
 /** What the last export contained, to describe the next one. `at` is in milliseconds. */
 interface ExportSnapshot {
@@ -162,7 +162,8 @@ export function saveExport(id: string, snapshot: ExportSnapshot): void {
 
 /** The translation a new deck starts in: the last one chosen on a deck page, or the BSB. */
 export function loadTranslation(): TranslationId {
-	return offeredTranslation(read(TRANSLATION), __ESV_ENABLED__);
+	const last = read(TRANSLATION);
+	return isTranslationId(last) ? last : 'bsb';
 }
 
 export function saveTranslation(id: TranslationId): void {

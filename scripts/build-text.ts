@@ -228,9 +228,7 @@ async function main(): Promise<void> {
 	const cache = path.join(root, '.cache/usfm');
 	mkdirSync(cache, { recursive: true });
 
-	// Updated in place: the ESV entry comes from build-esv-versification.ts.
-	const versificationFile = path.join(root, 'src/lib/core/versification.json');
-	const versification = JSON.parse(readFileSync(versificationFile, 'utf8'));
+	const versification: Partial<Record<TranslationId, Versification>> = {};
 
 	for (const [translation, url] of Object.entries(SOURCES) as [TranslationId, string][]) {
 		const zip = path.join(cache, path.basename(url));
@@ -258,6 +256,7 @@ async function main(): Promise<void> {
 		console.log(`${translation}: wrote ${books.length} books`);
 	}
 
+	const versificationFile = path.join(root, 'src/lib/core/versification.json');
 	const options = await prettier.resolveConfig(versificationFile);
 	const json = await prettier.format(JSON.stringify(versification), {
 		...options,

@@ -1,17 +1,13 @@
 <script lang="ts">
 	import { Select } from 'bits-ui';
 	import type { TranslationId } from '#lib/core/model.ts';
-	import { offeredTranslations, TRANSLATIONS } from '#lib/core/translations.ts';
+	import { TRANSLATIONS } from '#lib/core/translations.ts';
 	import { field, focus } from './styles.ts';
 
 	let { value = $bindable(), id }: { value: TranslationId; id: string } = $props();
 
 	const labelOf = (id: TranslationId) => `${TRANSLATIONS[id].name} (${TRANSLATIONS[id].short})`;
-	// The ESV is offered only where it is enabled (the preview site).
-	const items = offeredTranslations(__ESV_ENABLED__).map((t) => ({
-		value: t.id,
-		label: labelOf(t.id)
-	}));
+	const items = Object.values(TRANSLATIONS).map(({ id }) => ({ value: id, label: labelOf(id) }));
 </script>
 
 <Select.Root
@@ -21,7 +17,6 @@
 	allowDeselect={false}
 >
 	<Select.Trigger {id} class="{field} flex items-center justify-between gap-2 text-left">
-		<!-- A stored deck may be in a translation not offered here. -->
 		<span class="truncate">{labelOf(value)}</span>
 		<span aria-hidden="true" class="text-muted">▾</span>
 	</Select.Trigger>

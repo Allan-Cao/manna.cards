@@ -48,19 +48,19 @@ describe('buildDeck', () => {
 		expect(made.description).toBeUndefined();
 	});
 
-	it('loads each book once, in the deck translation, with the references', async () => {
+	it('loads each book once, in the deck translation', async () => {
 		const calls: unknown[] = [];
 		const result = await build(
 			{ translation: 'kjv', list: 'John 3:16\n# H\nPsalm 23:1\nJohn 1:1' },
 			{
-				books(translation, ids, refs) {
-					calls.push([translation, ids, refs.map((r) => r.label)]);
-					return fromDisk.books(translation, ids, refs);
+				books(translation, ids) {
+					calls.push([translation, ids]);
+					return fromDisk.books(translation, ids);
 				},
 				catechism: unwanted
 			}
 		);
-		expect(calls).toEqual([['kjv', ['JHN', 'PSA'], ['John 3:16', 'Psalm 23:1', 'John 1:1']]]);
+		expect(calls).toEqual([['kjv', ['JHN', 'PSA']]]);
 		expect(references(result)).toEqual(['John 3:16', 'Psalm 23:1', 'John 1:1']);
 	});
 
@@ -85,25 +85,6 @@ describe('buildDeck', () => {
 			/copyright © 2020 Covenant Press.*<br><a href="https:\/\/lsvbible\.com">https:\/\/lsvbible\.com<\/a>$/
 		);
 		expect(await description({ catechism: 'bcc' })).toContain('© 2023 Cross &amp; Crown Press');
-	});
-
-	it('checks the ESV limits before loading any text', async () => {
-		const result = await build(
-			{ translation: 'esv', list: 'Jude 1-14\nJohn 3:16\nbogus' },
-			{ books: unwanted }
-		);
-		expect(result.limitErrors).toHaveLength(1);
-		expect(result.errors).toHaveLength(1);
-		expect(result).toMatchObject({ groups: [], build: { notes: [] } });
-	});
-
-	it('takes a verse missing from the fetched text as omitted, even a whole book', async () => {
-		const result = await build(
-			{ translation: 'esv', list: 'Matthew 17:21' },
-			{ books: async () => ({}) }
-		);
-		expect(result.groups[0].items[0].items[0].skipped).toBe('omitted');
-		expect(result.build.notes).toEqual([]);
 	});
 });
 

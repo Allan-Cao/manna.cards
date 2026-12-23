@@ -7,9 +7,8 @@ manna.cards is a static SvelteKit 3 site that builds Anki decks (`.apkg`) for me
 Crossway's terms forbid any AI system from using, accessing or processing the ESV text. Claude and its subagents must never fetch, read, print or screenshot it.
 
 - Never call api.esv.org or `/api/esv/passage`, and never open a page or deck that shows ESV text. Use synthetic text and mocks. The owner checks real output by hand.
-- Run the dev server as `MANNA_ESV=0 npm run dev`.
-- Never run `scripts/build-esv-versification.ts`; it calls the API.
-- Never deploy the ESV to production or the beta, expose the API key to the client, or commit ESV text.
+- Never commit ESV text.
+- The ESV feature is not in this tree. It is on the `esv` branch until Crossway gives permission; that branch's CLAUDE.md has the detailed rules. Never deploy it to production or the beta.
 
 ## Conventions
 
