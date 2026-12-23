@@ -1,53 +1,51 @@
 # Development
 
-Requires Node 24 or newer (npm 11).
-
 ```bash
-npm install
-npm run dev               # dev server (ESV on by default; MANNA_ESV=0 turns it off)
-npm test                  # unit tests (Vitest, single run)
-npm run test:e2e          # browser tests (Playwright) against the static build
-npm run test:anki         # Anki import check (needs uv)
-npm run check             # type check
+npm run dev               # dev server; MANNA_ESV=0 hides the ESV
+npm test                  # unit tests
+npm run test:e2e          # browser tests (once: npx playwright install chromium firefox)
+npm run test:anki         # imports real packages into Anki's own importer (needs uv)
+npm run check             # types
 npm run lint              # prettier + eslint
 npm run build             # static site into build/
-npm run build:text        # download the USFM sources and regenerate static/text/
-npm run build:catechisms  # regenerate static/catechisms/
+npm run build:text        # rebuild static/text/ from eBible.org
+npm run build:catechisms  # rebuild static/catechisms/
 ```
-
-The browser tests need `npx playwright install chromium firefox` once. `BASE_URL=https://example.org npm run test:e2e` runs them against a site that is already running.
-
-Other scripts in `scripts/` run with `npx tsx scripts/<name>.ts`.
 
 ## Layout
 
-- `src/lib/core/`: the logic, in plain TypeScript with no framework imports: reference parsing, verse splitting, card and `.apkg` generation. Tests sit beside the code.
-- `src/lib/ui/`, `src/routes/`: the SvelteKit pages and components (Svelte 5, Tailwind, Bits UI).
-- `static/text/`: the Bible text, one JSON file per book and translation. It is converted from [eBible.org](https://ebible.org/) USFM and committed, so these translations need no other service.
-- `static/catechisms/`: one JSON file per catechism.
-- `presets/`: the example lists offered on the home page.
-- `worker/`: the ESV proxy (see [deploying](deploying.md)).
+- `src/lib/core/`: all the logic, with no framework imports. A list becomes references, then planned cards, then notes, then an `.apkg`. Start at `build.ts`.
+- `src/lib/ui/`, `src/routes/`: Svelte components and pages.
+- `static/text/`, `static/catechisms/`: the texts, as committed JSON.
+- `presets/`: the ready-made lists on the home page.
+- `worker/`: the ESV proxy, for the preview site only.
+- `tests/golden/`: sample cards, written out to be read by a person. Update them with `npx vitest run -u`.
 
-## Golden files
+## Do not break existing Anki decks
 
-`tests/golden/` holds text and cards for a set of passages, written out for a person to read. They are checked by `npm test`. After an intended change, update them with `npx vitest run -u`.
+- Note GUIDs, `MODEL_ID` and the field list (`Reference, Context, Answer, Hint, Info`) never change, or updates stop reaching the cards people already have.
+- After changing the card template or CSS, set `NOTETYPE_MOD` in `src/lib/core/anki/notetype.ts` to the current time (`date +%s`), or Anki keeps the old template.
+- `MANNA_CONF_ID` in `apkg.ts` never changes, or everyone gets a second preset. Anki adds the preset once and never updates it.
+- Run `npm run test:anki` after changing anything in `src/lib/core/anki/`.
 
-## Anki import check
+## Deploying
 
-`scripts/anki-import-check.py` imports generated decks into Anki's own importer and checks that an update keeps scheduling and that the deck options preset works. Run it after changing anything under `src/lib/core/anki/`:
+The site is static files on Cloudflare Workers. Each command builds first:
 
-```bash
-npm run test:anki
-```
+| Command               | Goes to                                                               | ESV |
+| --------------------- | --------------------------------------------------------------------- | --- |
+| `npm run deploy`      | manna.cards                                                           | no  |
+| `npm run deploy:beta` | bible-memorization.allancao.workers.dev                               | no  |
+| `npm run deploy:esv`  | esv-bible-memorization.allancao.workers.dev, behind Cloudflare Access | yes |
 
-## Note type invariants
+## ESV
 
-The note type id and its field list (`Reference, Context, Answer, Hint, Info`) must never change, or existing decks stop updating in place. A change to the card template or CSS needs a `TEMPLATE_VERSION` bump and a new `NOTETYPE_MOD` in `src/lib/core/anki/notetype.ts`.
+The ESV is on the preview site only, until Crossway gives permission.
 
-## Deck options preset
-
-Every package carries a "manna.cards" preset with 3 new cards a day. Anki imports it only when "Import any deck presets" is on, and remembers that choice for the next import. It adds the preset once, by id, and never updates it, so users keep their own changes. Leave `MANNA_CONF_ID` in `src/lib/core/anki/apkg.ts` alone: a new id gives every user a second preset. With the option on, a deck the user moved to another preset goes back to this one on each import.
+- The API key is never published. `worker/` calls api.esv.org with it, stores nothing, and answers only on preview hosts.
+- For local use, put `ESV=<key>` in `.env`. `npm run esv:secret` uploads it for the preview site without deploying anything. Do not use `wrangler secret put`: it deploys the latest version, which may be the ESV one, to the beta.
+- Crossway forbids AI systems from reading the ESV text. See [CLAUDE.md](../CLAUDE.md).
 
 ## Other languages
 
-See [Bibles in other languages](other-languages.md) for the translations and code changes already looked into.
+Not being worked on. [Bibles in other languages](other-languages.md) lists the translations and code changes already looked into.
