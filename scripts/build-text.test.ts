@@ -61,6 +61,11 @@ describe('parseUsfm: lines', () => {
 			{ 1: ['¶O the blessedness,', 'They walk.'] }
 		],
 		[
+			'drops the LSV "[ALEPH-BET]" label wherever it stands, but no other bracketed words',
+			'\\p\n\\v 1 BY [SONS]. [ALEPH-BET] I [am] here, || [ALEPH-BET] || Yes.\n\\v 2 [ALEPH-BET] A',
+			{ 1: ['¶BY [SONS]. I [am] here,', 'Yes.'], 2: ['A'] }
+		],
+		[
 			'drops headings, references, speakers and acrostic letters',
 			'\\cl Psalm\n\\ms1 BOOK I\n\\s1 The Two Paths\n\\r (Matthew 5:3)\n\\sp Beloved\n\\qa ALEPH\n\\q1\n\\v 1 a\n\\s1 \\tl  ב BETH.\\tl*\n\\d \\w HE|strong="H3588"\\w*\n\\q1\n\\v 2 b',
 			{ 1: ['¶a'], 2: ['b'] }
@@ -77,14 +82,21 @@ describe('parseUsfm: lines', () => {
 	it('does not start a paragraph in a chapter that opens with \\nb', () => {
 		expect(show(parse('\\c 1\n\\p\n\\v 1 a\n\\c 2\n\\nb\n\\v 1 b').chapters[1][0])).toEqual(['b']);
 	});
+
+	it('does not carry the indent into the next chapter (BSB Zechariah 12)', () => {
+		const chapters = parse('\\c 1\n\\q2\n\\v 1 a\n\\c 2\n\\v 1 b').chapters;
+		expect(show(chapters[1][0])).toEqual(['¶b']);
+	});
 });
 
 describe('parseUsfm: Selah', () => {
 	it.each([
 		['BSB \\qr', 'a\n\\qr Selah', ['¶a', '~Selah']],
-		['BSB Higgaion Selah', 'a\n\\qr Higgaion Selah', ['¶a', '~Higgaion Selah']],
+		['BSB Higgaion Selah', 'a\n\\qr Higgaion Selah', ['¶a', '>Higgaion', '~Selah']],
 		['BSB \\qr without a Selah', 'a\n\\qr declares the LORD.', ['¶a', '>declares the LORD.']],
 		['WEB \\qs', 'a swelling. \\qs Selah.\\qs*', ['¶a swelling.', '~Selah']],
+		['WEB Meditation. Selah', 'a \\qs Meditation. Selah.\\qs*', ['¶a', '>Meditation.', '~Selah']],
+		['WEB before a dash', 'the Lord— \\qs Selah—\\qs*', ['¶the Lord—', '~Selah']],
 		['KJV at the end, before a note', 'a. Selah.\\f + \\ft Heb.\\f*', ['¶a.', '~Selah']],
 		['KJV with a colon', 'wilderness; Selah:', ['¶wilderness;', '~Selah']],
 		['KJV mid-verse', 'Paran. Selah. His glory', ['¶Paran.', '~Selah', 'His glory']],
@@ -150,7 +162,17 @@ describe('parseUsfm: failures', () => {
 		['a verse with no text', '\\c 1\n\\p\n\\v 1\n\\v 2 b', /PSA 1:1: verse has no text/],
 		['a title after verse 1', '\\c 1\n\\q1\n\\v 1 a\n\\d Of David.', /title/],
 		['an unknown marker', '\\c 1\n\\p\n\\v 1 In \\zzz the\\zzz*', /\\zzz/],
-		['an unclosed note', '\\c 1\n\\p\n\\v 1 a \\f + \\ft note', /\\f/]
+		['an unclosed note', '\\c 1\n\\p\n\\v 1 a \\f + \\ft note', /\\f/],
+		[
+			'an unclosed footnote before another note',
+			'\\c 1\n\\p\n\\v 1 a \\f + \\ft x\n\\v 2 b \\f + \\ft y\\f*',
+			/PSA: unclosed note .*ft x/
+		],
+		[
+			'an unclosed cross-reference before a chapter',
+			'\\c 1\n\\p\n\\v 1 a \\x + \\xt x\n\\c 2\n\\p\n\\v 1 b \\x + \\xt y\\x*',
+			/PSA: unclosed note .*xt x/
+		]
 	])('rejects %s', (_, body, message) => {
 		expect(() => parse(body)).toThrow(message);
 	});

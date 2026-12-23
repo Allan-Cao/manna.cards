@@ -37,8 +37,6 @@ interface Style {
 	paragraph?: boolean;
 	/** \nb: the chapter continues the previous chapter's paragraph. */
 	noBreak?: boolean;
-	/** The line may be a Selah: BSB \qr (right-aligned), WEB \qs. */
-	selah?: boolean;
 }
 
 /** Markers that start a new line of text. */
@@ -59,8 +57,8 @@ const STYLES: Record<string, Style> = {
 	q2: { indent: 1 },
 	q3: { indent: 2 },
 	q4: { indent: 3 },
-	qr: { indent: 1, selah: true },
-	qs: { indent: 1, selah: true }
+	qr: { indent: 1 },
+	qs: { indent: 1 }
 };
 
 /** Whole source lines that are not verse text: identification, titles, headings, references. */
@@ -98,11 +96,14 @@ function clean(text: string): string {
 	);
 }
 
+/** Runs from an opening \f or \x to a verse or chapter marker, so the note was never closed. */
+const UNCLOSED_NOTE = /\\([fx]) (?:(?!\\\1\*).)*?\\[cv]\s/s;
+
 /**
- * An untagged Selah: always when it ends the line, and inside it only when punctuated ("Selah.",
+ * A Selah: always when it ends the line, and inside it only when punctuated ("Selah.",
  * "Selah:"), so the place name ("took Selah by war") stays.
  */
-const SELAH = /(?<=^|\s)(Selah)(?:[.:]?$|[.:](?=\s))/;
+const SELAH = /(?<=^|\s)(Selah)(?:[.:—]?$|[.:](?=\s))/;
 
 /** Parses one USFM book. Throws on anything it cannot represent faithfully. */
 export function parseUsfm(source: string, translation: TranslationId): BookText {
@@ -141,18 +142,16 @@ export function parseUsfm(source: string, translation: TranslationId): BookText 
 		pending = undefined;
 		newParagraph = chapterStart = false;
 
-		const whole = style.selah && /^(.*\bSelah)[\s.,:;—–-]*$/.exec(text);
-		// LSV: "||" separates poetry lines, and Psalm 119 verses open with "[ALEPH]".
-		const parts = whole
-			? [whole[1]]
-			: text
-					.replace(/^\[[A-Z]{2,}\]\s*/, '')
-					.split('||')
-					.flatMap((line) => line.trim().split(SELAH))
-					.map((part) => part.trim())
-					.filter(Boolean);
+		// LSV: "||" separates poetry lines. Psalm 119 verses open with "[ALEPH]", and "[ALEPH-BET]"
+		// labels an acrostic, sometimes after the psalm's title.
+		const parts = text
+			.replace(/^\[[A-Z]{2,}\]\s*|\[ALEPH-BET\]\s*/g, '')
+			.split('||')
+			.flatMap((line) => line.trim().split(SELAH))
+			.map((part) => part.trim())
+			.filter(Boolean);
 		parts.forEach((part, i) => {
-			const selah = whole || part === 'Selah';
+			const selah = part === 'Selah';
 			verse!.lines.push({
 				text: part,
 				indent: selah ? 0 : style.indent,
@@ -160,7 +159,7 @@ export function parseUsfm(source: string, translation: TranslationId): BookText 
 				...(selah && { selah: true })
 			});
 		});
-		if (!whole) lastIndent = style.indent;
+		if (parts.some((part) => part !== 'Selah')) lastIndent = style.indent;
 	}
 
 	/** A verse left without text must be one the translation omits: it has a note or a "-". */
@@ -174,6 +173,9 @@ export function parseUsfm(source: string, translation: TranslationId): BookText 
 		omitted = false;
 	}
 
+	const unclosed = UNCLOSED_NOTE.exec(source);
+	if (unclosed) throw new Error(`${translation} ${book}: unclosed note "${unclosed[0]}"`);
+
 	const [before, ...tokens] = stripMarkup(source.replace(/^\uFEFF/, '')).split('\\');
 	addText(before);
 	for (const token of tokens) {
@@ -183,6 +185,7 @@ export function parseUsfm(source: string, translation: TranslationId): BookText 
 			if (Number(text) !== chapters.length + 1) fail(`chapter "${text.trim()}" out of sequence`);
 			chapters.push([]);
 			pending = undefined;
+			lastIndent = 0;
 			newParagraph = false;
 			chapterStart = true;
 		} else if (marker === 'v') {
