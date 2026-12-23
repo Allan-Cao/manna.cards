@@ -203,7 +203,7 @@ describe('share links', () => {
 			'a'.repeat(bytes - JSON.stringify({ ...valid, list: '' }).length);
 		const largest = { ...valid, list: list(MAX_SHARE_BYTES) };
 		expect(decodeShare(encodeShare(largest))).toEqual(largest);
-		for (const size of [MAX_SHARE_BYTES + 1, 50 * MAX_SHARE_BYTES]) {
+		for (const size of [MAX_SHARE_BYTES + 1, 5 * MAX_SHARE_BYTES]) {
 			expect(() => decodeShare(encodeShare({ ...valid, list: list(size) }))).toThrow(/too large/);
 		}
 	});
