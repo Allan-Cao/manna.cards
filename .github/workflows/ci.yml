@@ -12,70 +12,33 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# No secrets here: CI never uses the ESV API key, and the ESV tests mock the API.
 jobs:
-  # Imports our packages into throwaway collections with Anki's real backend, so a change that
-  # Anki's importer would reject or mishandle fails here. The Anki version is pinned in
-  # package.json; bump it on purpose.
-  anki:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-
-      - uses: astral-sh/setup-uv@v7
-
-      - run: npm ci
-
-      - run: npm run test:anki
-
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # No secrets: the ESV API key is never used in CI, and tests/e2e/esv.spec.ts mocks the
-    # proxy with synthetic text.
     steps:
       - uses: actions/checkout@v6
-
       - uses: actions/setup-node@v6
         with:
-          # Node 24 for npm 11. npm 10 (Node 22) rejects the lockfile: runed has an optional
-          # peer on @sveltejs/kit ^2, which npm 10 wants installed beside Kit 3.
           node-version: 24
           cache: npm
+      - uses: astral-sh/setup-uv@v7
 
       - run: npm ci
-
       - run: npm run lint
-
       - run: npm run check
-
       - run: npm test
+      # Imports our packages with Anki's real backend, pinned in package.json.
+      - run: npm run test:anki
 
-      # The production build (no ESV), as `npm run deploy` and `deploy:beta` ship it.
-      - name: Build (production, no ESV)
-        run: MANNA_ESV=0 npm run build
+      # The e2e tests build with ESV on, so this is the only check of the build that ships.
+      - run: MANNA_ESV=0 npm run build
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox
-
-      # playwright.config.ts rebuilds with MANNA_ESV=1 (the UI flag only, no key) and serves it
-      # with `vite preview`, so the mocked ESV spec runs. With CI set (GitHub sets CI=true) it
-      # never reuses an already running server.
-      - name: E2E tests
-        run: npm run test:e2e
-
-      - name: Upload Playwright report
+      - run: npx playwright install --with-deps chromium firefox
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v6
         if: failure()
-        uses: actions/upload-artifact@v6
         with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
-          retention-days: 14
-          if-no-files-found: ignore
+          name: playwright-results
+          path: test-results/
