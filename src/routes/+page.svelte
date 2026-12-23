@@ -96,6 +96,28 @@
 	path="/"
 	description="Make free Anki flash cards for memorizing Scripture and catechisms. Start from a ready-made deck or type your own list of Bible passages."
 />
+<svelte:head>
+	<script type="application/ld+json">
+		[
+			{
+				"@context": "https://schema.org",
+				"@type": "WebSite",
+				"name": "manna.cards",
+				"url": "https://manna.cards"
+			},
+			{
+				"@context": "https://schema.org",
+				"@type": "WebApplication",
+				"name": "manna.cards",
+				"url": "https://manna.cards",
+				"applicationCategory": "EducationalApplication",
+				"operatingSystem": "Any",
+				"isAccessibleForFree": true,
+				"offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+			}
+		]
+	</script>
+</svelte:head>
 
 {#snippet menu(def: DeckDefinition)}
 	<DropdownMenu.Root>
