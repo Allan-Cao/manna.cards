@@ -1,0 +1,39 @@
+Title: Support Bibles in other languages
+
+Paste everything below the line into the issue body (it is GitHub Markdown).
+
+--------------------------------------------------------------------------------
+
+Research from December 2026 on offering decks in languages other than English. Nobody is working on this, and no publisher has been asked for permission yet. Check the license terms again before relying on them.
+
+## What a translation needs
+
+- Today's language, as it is spoken and written, because the decks are for learners.
+- The complete Bible, from a known translator or publisher.
+- A license to host the full text on the site and in this repository. Permission to quote (often up to 500 verses) is not enough.
+
+## Candidates
+
+**Freely licensed**
+
+- **Chinese: 当代译本 (Chinese Contemporary Bible), Biblica.** CC BY-SA 4.0, on eBible.org as [`cmncbs`](https://ebible.org/cmncbs/copyright.htm) and [`cmncbt`](https://ebible.org/cmncbt/copyright.htm). Needs a review by a fluent reader.
+- **Japanese: フリーダム・バイブル.** Public domain, on eBible.org as [`jpnm`](https://ebible.org/find/details.php?id=jpnm). Does not meet the list above yet: it is marked as a draft and names no translator.
+
+**Permission needed**
+
+- **French: Segond 21.** Ask the Société Biblique de Genève.
+- **Spanish: NBLA.** Ask the [Lockman Foundation](https://www.lockman.org/permission-to-quote-copyright-trademark-information/).
+- **Japanese: 新改訳2017.** [Application page](https://www.seisho.or.jp/application/).
+- **Korean: 새번역 or 새한글성경.** Needs a license from the [Korean Bible Society](https://www.bskorea.or.kr/bbs/content.php?co_id=subpage2_3_4_2), even for non-commercial use.
+
+## Code changes
+
+- [ ] **All languages:** book names, reference parsing and card labels for each translation (`books.ts` and `refs.ts` assume English), and a `lang` attribute on card text.
+- [ ] **Chinese and Japanese:** verse splitting and first-letter hints that do not rely on spaces between words.
+- [ ] **Chinese (`cmncbs`, `cmncbt`):** 134 merged verses, such as 3-4, and the USFM `\pn` marker. `build-text.ts` rejects both.
+- [ ] **French:** hints for elided words (`l'Éternel`), and spaces before punctuation. Some translations number psalm titles as verses.
+- [ ] **Korean:** new word limits for splitting verses.
+
+## Alternative
+
+Let people paste text from a Bible they own, so the site hosts nothing.
