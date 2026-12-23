@@ -5,22 +5,17 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { ESV_PATH, handleEsv } from './worker/esv.ts';
 
+// ESV is a preview-only translation: on in dev unless MANNA_ESV=0, in builds only with MANNA_ESV=1.
+function esvEnabled(command: 'build' | 'serve', mode: string): boolean {
+	if (mode === 'test') return false;
+	return command === 'serve' ? process.env.MANNA_ESV !== '0' : process.env.MANNA_ESV === '1';
+}
+
 export default defineConfig(({ command, mode }) => ({
-	// ESV is a preview-only translation: on for `vite dev` (unless MANNA_ESV=0) and for builds
-	// with MANNA_ESV=1; off for tests and production builds.
-	define: {
-		__ESV_ENABLED__: JSON.stringify(
-			mode === 'test'
-				? false
-				: command === 'serve'
-					? process.env.MANNA_ESV !== '0'
-					: process.env.MANNA_ESV === '1'
-		)
-	},
+	define: { __ESV_ENABLED__: JSON.stringify(esvEnabled(command, mode)) },
 	plugins: [
 		{
-			// Dev twin of worker/index.ts. The key comes from .env (ESV=...) and stays server-side:
-			// Vite only exposes VITE_-prefixed vars to the client.
+			// Dev twin of worker/index.ts. The key (ESV= in .env) stays server-side.
 			name: 'manna-esv-dev',
 			configureServer(server) {
 				const key = loadEnv(mode, process.cwd(), '').ESV;
@@ -41,13 +36,8 @@ export default defineConfig(({ command, mode }) => ({
 		},
 		tailwindcss(),
 		sveltekit({
-			compilerOptions: {
-				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
-				runes: ({ filename }) =>
-					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
-			},
-			// 404.html is the app shell: hosts serve it for unknown paths, and static/_redirects
-			// serves it with status 200 for the client-only deck pages.
+			compilerOptions: { runes: true },
+			// The app shell, for unknown paths and (through static/_redirects) the deck pages.
 			adapter: adapter({ fallback: '404.html' })
 		})
 	],

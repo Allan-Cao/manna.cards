@@ -1,9 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// End-to-end tests against the static build. Run with `npm run test:e2e`
-// (once: `npx playwright install chromium firefox`). `WEBKIT=1 npm run test:e2e` adds WebKit.
-// `BASE_URL=https://... npm run test:e2e` tests a site that is already running, such as the
-// deployed one or `npx wrangler dev`, instead of building and previewing here.
+// Setup: `npx playwright install chromium firefox`. Set BASE_URL to test a site that is already
+// running instead of building one here.
 const local = 'http://localhost:4173';
 
 export default defineConfig({
@@ -12,13 +10,13 @@ export default defineConfig({
 	projects: [
 		{ name: 'chromium', use: { ...devices['Desktop Chrome'] } },
 		{ name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-		// WebKit needs system libraries (`sudo npx playwright install-deps webkit`), so it is opt-in.
+		// Opt-in: needs system libraries (`sudo npx playwright install-deps webkit`).
 		...(process.env.WEBKIT ? [{ name: 'webkit', use: { ...devices['Desktop Safari'] } }] : [])
 	],
 	webServer: process.env.BASE_URL
 		? undefined
 		: {
-				// With the ESV on (a preview-site build), so tests/e2e/esv.spec.ts can run.
+				// ESV on, for tests/e2e/esv.spec.ts (which mocks the API).
 				command: 'MANNA_ESV=1 npm run build && npm run preview -- --port 4173 --strictPort',
 				url: local,
 				reuseExistingServer: !process.env.CI,
