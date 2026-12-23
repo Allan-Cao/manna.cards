@@ -73,11 +73,13 @@ describe('parseList', () => {
 
 describe('parseQuestionList', () => {
 	it.each([
-		['numbers and ranges', '5\nQ7\nq 8\n1-3', [5, 7, 8, 1, 2, 3]],
+		['numbers and ranges', '5\nQ7\nq 8\nQ. 9\n1-3', [5, 7, 8, 9, 1, 2, 3]],
+		['several on one line', '1, 3,5-7\nQ. 9, Q10', [1, 3, 5, 6, 7, 9, 10]],
+		['a question repeated on one line once', '1-3, 2, 4', [1, 2, 3, 4]],
 		[
 			'every form of a range',
-			'Q10-12\nQ20-Q21\n30–31\n 40 — 41 \n4-4',
-			[10, 11, 12, 20, 21, 30, 31, 40, 41, 4]
+			'Q10-12\nQ20-Q21\n30–31\n 40 — 41 \n50−51\n4-4',
+			[10, 11, 12, 20, 21, 30, 31, 40, 41, 50, 51, 4]
 		],
 		['a question asked by an earlier line once', '1-3\n2\n3-4', [1, 2, 3, 4]],
 		['the last question', '107', [107]]
@@ -97,9 +99,10 @@ describe('parseQuestionList', () => {
 		['0', 'There is no question 0: they run from 1 to 107'],
 		['100-120', 'There is no question 120: they run from 1 to 107'],
 		['5-3', 'The range 5-3 runs backwards'],
-		...['Of God', '1.5', '-3', '1, 2', '3-', 'John 3:16'].map((line) => [
+		['1, 108', 'There is no question 108: they run from 1 to 107'],
+		...['Of God', '1.5', '-3', '1,', '3-', 'John 3:16'].map((line) => [
 			line,
-			'Expected a question number or range, such as 5 or 1-10'
+			`Cannot read "${line}". Write a question number or range, such as 5 or 1-10`
 		])
 	])('rejects %s', (line, message) => {
 		expect(parseQuestionList(line, 107)).toEqual({
@@ -109,9 +112,9 @@ describe('parseQuestionList', () => {
 	});
 
 	it('reports a line listed twice', () => {
-		const message = 'Q1-2 is already listed on line 1';
-		expect(parseQuestionList('1-2\nQ1-2', 107).errors).toEqual([
-			{ line: 2, input: 'Q1-2', message }
+		const message = 'Q1-2, 5 is already listed on line 1';
+		expect(parseQuestionList('1-2, 5\nQ1-2,Q5', 107).errors).toEqual([
+			{ line: 2, input: 'Q1-2,Q5', message }
 		]);
 	});
 });
